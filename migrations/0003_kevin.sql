@@ -1,0 +1,2 @@
+INSERT INTO finds(id,source,url,platform,creator,title,note,collector,published,evidence,status,featured) VALUES
+('kevin','rc:cgbhkwp','https://www.reddit.com/r/AskReddit/comments/219w2o/comment/cgbhkwp/','Reddit','u/NoahtheRed','The original Kevin, as remembered by his ninth-grade teacher','A teacher starts listing things a student did in a single school year. Every time you think the list must be over, there’s another entry. The comment grew a whole subreddit.','museum','2014-03-25','AskReddit comment cgbhkwp, dated in r/BestofRedditorUpdates/1635tna','published',10);

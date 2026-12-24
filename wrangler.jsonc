@@ -1,0 +1,12 @@
+{
+  "name": "muhb",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-03-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "muhb-archive",
+      "database_id": "0916267d-960c-444e-bb14-86407c0df51f"
+    }
+  ]
+}

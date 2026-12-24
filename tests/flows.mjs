@@ -1,0 +1,768 @@
+import { resolve } from "node:path";
+import {
+  credential,
+  googleButton,
+  testProject,
+  ownerClaims,
+} from "./google.mjs";
+import { chromium } from "playwright";
+import { spawn, execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { mkdtempSync, rmSync } from "node:fs";
+import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
+
+const folder = mkdtempSync(tmpdir() + "/muhb-"),
+  cli = "node_modules/.bin/wrangler";
+const origin = "http://127.0.0.1:8796";
+const key = await testProject(folder);
+execFileSync(
+  cli,
+  [
+    "d1",
+    "migrations",
+    "apply",
+    "muhb-archive",
+    "--local",
+    "--persist-to",
+    folder,
+  ],
+  { stdio: "ignore" },
+);
+const server = spawn(
+  resolve(cli),
+  [
+    "pages",
+    "dev",
+    "dist",
+    "--persist-to",
+    folder,
+    "--port",
+    "8796",
+    "--inspector-port",
+    "9521",
+  ],
+  { cwd: folder, stdio: "ignore", detached: true },
+);
+let browser;
+try {
+  for (let n = 0; n < 80; n++) {
+    if (
+      await fetch(origin + "/api/finds")
+        .then((r) => r.ok)
+        .catch(() => false)
+    )
+      break;
+    await delay(250);
+  }
+  const request = async (
+    path,
+    body,
+    status = 200,
+    cookie = "",
+    useOldKey = false,
+  ) => {
+    const response = await fetch(origin + "/api/" + path, {
+      method: body ? "POST" : "GET",
+      headers: {
+        Origin: origin,
+        "Content-Type": "application/json",
+        Cookie: cookie,
+        ...(useOldKey ? { Authorization: "Bearer " + key } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await response.json();
+    assert.equal(
+      response.status,
+      status,
+      path + " " + JSON.stringify(data).slice(0, 200),
+    );
+    return {
+      data,
+      cookie:
+        response.headers
+          .getSetCookie()
+          .find((c) =>
+            c.startsWith(
+              path === "auth/start" ? "museum_nonce=" : "museum_session=",
+            ),
+          )
+          ?.split(";")[0] || cookie,
+    };
+  };
+  const login = async (subject, claims = {}) => {
+    const start = await request("auth/start", {});
+    const body = {
+      credential: await credential(start.data.nonce, subject, claims),
+    };
+    return request("auth/google", body, 200, start.cookie);
+  };
+  await request("review", null, 404);
+  await request("review", null, 404, "", true);
+  await request("review", { action: "approve", id: "x" }, 404, "", true);
+  for (const route of ["submit", "vote", "report", "profile"]) {
+    await request(route, {}, 401);
+    await request(route, {}, 401, "muhb=00000000-0000-0000-0000-000000000000");
+  }
+  const attempt = await request("auth/start", {});
+  const fresh = {
+    credential: await credential(attempt.data.nonce, "api-collector"),
+  };
+  await request("auth/google", fresh, 401);
+  const apiAccount = await request("auth/google", fresh, 200, attempt.cookie);
+  await request("auth/google", fresh, 401, attempt.cookie);
+  const authenticated = apiAccount.cookie;
+  assert.equal(
+    (await login("api-collector")).data.me.id,
+    apiAccount.data.me.id,
+  );
+  assert.deepEqual(Object.keys(apiAccount.data.me).sort(), ["id", "name"]);
+  const badNonce = await request("auth/start", {});
+  await request("auth/google", fresh, 401, badNonce.cookie);
+  await request(
+    "submit",
+    { url: "https://x.com/sama/status/1598038815599661056" },
+    400,
+    authenticated,
+  );
+  await request("review", null, 404, authenticated);
+  await request(
+    "review",
+    { action: "approve", id: "x", curator: true, email: ownerClaims.email },
+    404,
+    authenticated,
+  );
+  const unverified = await login("unverified", {
+    ...ownerClaims,
+    email_verified: false,
+  });
+  await request("review", null, 404, unverified.cookie);
+  const regular = await login("regular", {
+    email: "someone.else@gmail.com",
+    email_verified: true,
+  });
+  await request("review", null, 404, regular.cookie);
+  const curator = await login("owner", ownerClaims);
+  assert.deepEqual(Object.keys(curator.data.me).sort(), [
+    "curator",
+    "id",
+    "name",
+  ]);
+  assert.equal(curator.data.me.curator, true);
+  await request("review", null, 200, curator.cookie);
+  const wrongSubject = await login("different-subject", ownerClaims);
+  await request("review", null, 404, wrongSubject.cookie);
+  const missingEmail = await login("owner");
+  await request("review", null, 404, missingEmail.cookie);
+  await request("auth/logout", {}, 200, curator.cookie);
+  await request("review", null, 404, curator.cookie);
+  const post = {
+    url: "https://youtu.be/jNQXAC9IVRw",
+  };
+  assert.equal(
+    (await request("submit", post, 409, authenticated)).data.existing,
+    "zoo",
+  );
+  const ownerSession = (await login("owner", ownerClaims)).cookie;
+  browser = await chromium.launch();
+  const page = await browser.newPage();
+  const errors = [];
+  let simulateBlockedReddit = true;
+  page.setDefaultTimeout(5000);
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/api/preview?*", (route) =>
+    route.request().url().endsWith("=kevin")
+      ? route.fulfill({ json: { title: "Discussion title" } })
+      : route.fulfill({ status: 404, json: {} }),
+  );
+  // Simulate provider messages so tests do not depend on third-party networks.
+  await page.route(/^https:\/\//, async (route) => {
+    const u = new URL(route.request().url());
+    if (u.hostname === "api.stackexchange.com")
+      return route.fulfill({
+        headers: { "Access-Control-Allow-Origin": "*" },
+        json: {
+          items: [
+            {
+              score: 42,
+              content_license: "CC BY-SA 4.0",
+              body:
+                "<p>Text &amp; markup<img src=x onerror=alert(1)> " +
+                "test ".repeat(100) +
+                "end of answer</p>",
+            },
+          ],
+        },
+      });
+    if (u.hostname === "p16-va-tiktok.ibyteimg.com")
+      return route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="578" height="592"/>',
+      });
+    const message =
+      u.hostname === "www.tiktok.com"
+        ? { type: "onPlayerReady" }
+        : u.hostname === "platform.twitter.com"
+          ? {
+              "twttr.embed": {
+                method: "twttr.private.resize",
+                params: [{ height: 365 }],
+              },
+            }
+          : u.hostname === "www.instagram.com"
+            ? JSON.stringify({ type: "MEASURE", details: { height: 510 } })
+            : u.hostname === "www.youtube-nocookie.com"
+              ? JSON.stringify({ event: "onReady" })
+              : u.hostname === "embed.reddit.com" && !simulateBlockedReddit
+                ? JSON.stringify(
+                    u.pathname.includes("testing")
+                      ? { type: "resize.embed", data: 285 }
+                      : { type: "error.embed" },
+                  )
+                : null;
+    if (!message) return route.fulfill({ status: 403, body: "Blocked" });
+    return route.fulfill({
+      contentType: "text/html",
+      body:
+        "<script>setTimeout(()=>parent.postMessage(" +
+        JSON.stringify(message) +
+        ",'*'),50)</script>",
+    });
+  });
+  await googleButton(page, "browser-collector");
+  await page.goto(origin);
+  const inlineTweet = page.locator(
+    'iframe.ready[title="Twitter post by @dril"]',
+  );
+  await inlineTweet.waitFor();
+  assert.equal((await inlineTweet.boundingBox()).height, 365);
+  assert.equal(
+    await page.locator(".card:has(iframe.ready) .postMetadata").count(),
+    0,
+  );
+  const checkPlatform = async (name, count) => {
+    const button = page
+      .locator(".pickPlatforms")
+      .getByRole("button", { name, exact: true });
+    await button.click();
+    assert.equal(await button.getAttribute("aria-pressed"), "true");
+    const originals = page.getByRole("link", {
+      name: "Open original on " + name,
+      exact: true,
+    });
+    await originals.first().waitFor();
+    assert.equal(await originals.count(), count);
+    assert.equal(
+      await page.locator(".inlinePicks .card .foot a").count(),
+      count,
+    );
+  };
+  await checkPlatform("Twitter", 2);
+  await checkPlatform("Reddit", 2);
+  await page.locator(".postLoading").first().waitFor();
+  assert.equal(
+    await page.locator(".card .postMetadata,.card .post").count(),
+    0,
+  );
+  await page.getByText("u/NotKnowPotato", { exact: true }).waitFor();
+  await page.locator(".sourcePost").getByText("Discussion title").waitFor();
+  await page
+    .locator(".sourcePost")
+    .getByText(/Kevin ate/)
+    .waitFor();
+  simulateBlockedReddit = false;
+  await page.locator(".postMetadata").getByText("Jan 24, 2015").waitFor();
+  await checkPlatform("YouTube", 2);
+  await page.locator('iframe.ready[title="YouTube post by jawed"]').waitFor();
+  const secondVideo = page.locator(
+    'iframe.ready[title="YouTube post by Chris Bixby"]',
+  );
+  await secondVideo.waitFor();
+  assert.equal(
+    await page.locator(".card .postMetadata,.card .post").count(),
+    0,
+  );
+  const player = await (await secondVideo.elementHandle()).contentFrame();
+  await player.evaluate(() =>
+    window.parent.postMessage(
+      JSON.stringify({ event: "onError", info: 150 }),
+      "*",
+    ),
+  );
+  await page.getByText("How is babby formed?", { exact: true }).waitFor();
+  assert.equal(await page.locator(".card iframe.ready").count(), 1);
+  await checkPlatform("Instagram", 1);
+  await page
+    .locator('iframe.ready[title="Instagram post by @world_record_egg"]')
+    .waitFor();
+  await checkPlatform("TikTok", 1);
+  await page.locator(".stills").getByText("1 / 15").waitFor();
+  await page.getByRole("button", { name: "Next still" }).click();
+  await page.locator(".stills").getByText("2 / 15").waitFor();
+  assert.equal(
+    await page.locator(".inlinePicks iframe,.inlinePicks .post").count(),
+    0,
+  );
+  await checkPlatform("Stack Exchange", 1);
+  await page
+    .locator(".sourcePost")
+    .getByText(/Text & markup/)
+    .waitFor();
+  assert.equal(
+    await page.locator(".sourcePost img,.inlinePicks .post").count(),
+    0,
+  );
+  await page.getByRole("button", { name: "Read more" }).click();
+  await page
+    .locator(".sourcePost")
+    .getByText(/end of answer/)
+    .waitFor();
+  await page.reload();
+  await page.locator(".inlinePicks [data-brand='Stack Exchange']").waitFor();
+  await page.getByRole("button", { name: "Random find" }).click();
+  await page.locator("dialog").getByText("bobince", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await checkPlatform("Twitter", 2);
+  await page.getByRole("button", { name: "Details for @dril" }).click();
+  await page.locator("dialog iframe.ready").waitFor();
+  assert.equal(
+    await page.locator("dialog .postMetadata, dialog .byline").count(),
+    0,
+  );
+  assert.equal(await page.getByText("Load embed", { exact: true }).count(), 0);
+  await page.keyboard.press("Escape");
+  const click = (label) =>
+    page.getByRole("button", { name: label, exact: true }).first().click();
+  const field = (name, v) => page.locator('[name="' + name + '"]').fill(v);
+  assert.equal(await page.locator(".card p").count(), 0);
+  await click("Random find");
+  assert.equal(await page.getByText(/Found by|Museum curators/).count(), 0);
+  await page.getByText("Open original").waitFor();
+  await page.keyboard.press("Escape");
+  await click("Submit a find");
+  await page.getByText("Sign in to submit a find").waitFor();
+  await click("Continue with Google");
+  await field("url", "https://twitter.com/dril/status/384408932061417472?s=20");
+  assert.equal(await page.locator("dialog input").count(), 1);
+  assert.equal(await page.locator("dialog input").getAttribute("name"), "url");
+  await page.getByText("This post is already in the museum.").waitFor();
+  await click("View existing find");
+  await page.waitForURL("**/find/candles");
+  await inlineTweet.waitFor();
+  await click("Submit a find");
+  await field("url", post.url);
+  await page.getByText("This post is already in the museum.").waitFor();
+  await field(
+    "url",
+    "https://www.reddit.com/r/example/comments/abcdef/comment/testing/",
+  );
+  assert.equal(await page.locator("dialog textarea").count(), 0);
+  assert.equal(await page.locator("dialog input,dialog select").count(), 1);
+  const sending = page.waitForRequest(
+    (req) => req.url() === origin + "/api/submit" && req.method() === "POST",
+  );
+  await click("Submit for review");
+  assert.deepEqual((await sending).postDataJSON(), {
+    url: "https://www.reddit.com/r/example/comments/abcdef/comment/testing/",
+  });
+  await click("View my nominations");
+  await page.getByText("pending", { exact: true }).waitFor();
+  const mine = (await page.context().cookies()).find(
+    (c) => c.name === "museum_session",
+  );
+  assert(mine?.httpOnly);
+  const cookie = "museum_session=" + mine.value;
+  const id = (await request("finds?view=mine", null, 200, cookie)).data.items[0]
+    .id;
+  assert.equal((await request("finds?id=" + id)).data.items.length, 0);
+  assert.equal(
+    (await request("finds?q=https://www.reddit.com/comments/abcdef/_/testing/"))
+      .data.items.length,
+    0,
+  );
+  await request("preview?id=" + id, null, 404);
+  await request("preview?id=candles", null, 404);
+  const waitForScreening = async (record) => {
+    for (let i = 0; i < 60; i++) {
+      const rows = (
+        await request("review?id=" + record, null, 200, ownerSession)
+      ).data.items;
+      if (rows[0]?.screening !== "checking") return rows[0];
+      await delay(100);
+    }
+    throw Error("Screening did not finish");
+  };
+  const flagged = await waitForScreening(id);
+  assert.equal(flagged.screening, "verify");
+  assert(flagged.check_note);
+  assert.match(
+    (await request("submit", { url: flagged.url }, 409, authenticated)).data
+      .error,
+    /waiting for review/,
+  );
+  const review = (fields, status = 200) =>
+    request("review", { id, ...fields }, status, ownerSession);
+  const approve = {
+    action: "approve",
+    creator: "Test",
+    evidence: "Verified for integration test",
+    original: "Original words from the source",
+  };
+  await review({ action: "approve" }, 400);
+  await review({ action: "recheck" });
+  const retried = await waitForScreening(id);
+  assert(retried.check_started > flagged.check_started);
+  await review(approve, 400);
+  await review({ ...approve, creator: "", published: "2020-03-01" }, 400);
+  await review({ ...approve, published: "2022-11-30" }, 400);
+  await review({ ...approve, published: "2022-11-30T19:38:38.421Z" }, 400);
+  await review({ ...approve, published: "2022-11-30T19:38:38.420Z" });
+  const published = (await request("finds?id=" + id)).data.items[0];
+  assert.equal(published.title, approve.original);
+  assert.equal("note" in published, false);
+  for (const key of ["screening", "check_note", "evidence", "check_started"])
+    assert.equal(key in published, false);
+  await page.goto(origin + "/find/" + id);
+  await page.locator('iframe.ready[title="Reddit post by Test"]').waitFor();
+  await page.goto(origin + "/profile");
+  await page
+    .locator('.publishedRecord iframe.ready[title="Reddit post by Test"]')
+    .waitFor();
+  await request("vote", { id, on: true }, 400, cookie);
+  const vote = await request("vote", { id, on: true }, 200, authenticated);
+  const otherDevice = await login("api-collector");
+  assert.notEqual(otherDevice.cookie, authenticated);
+  assert.equal(
+    (await request("vote", { id, on: true }, 200, otherDevice.cookie)).data
+      .seconds,
+    1,
+  );
+  await request("auth/logout", {}, 200, otherDevice.cookie);
+  await request("vote", { id, on: true }, 401, otherDevice.cookie);
+  assert.equal(vote.data.seconds, 1);
+  assert.equal(
+    (await request("finds?view=seconded", null, 200, vote.cookie)).data.items[0]
+      .id,
+    id,
+  );
+  assert.equal(
+    (await request("finds?view=seconded", null, 200, cookie)).data.items.length,
+    0,
+  );
+  assert.equal((await request("finds?view=seconded")).data.items.length, 0);
+  assert.equal(
+    (await request("vote", { id, on: true }, 200, vote.cookie)).data.seconds,
+    1,
+  );
+  assert.equal(
+    (await request("vote", { id, on: false }, 200, vote.cookie)).data.seconds,
+    0,
+  );
+  const award = { action: "award", trophy: "Cup", award: "Local test award" };
+  await review(award, 409);
+  for (let i = 0; i < 5; i++)
+    await request(
+      "vote",
+      { id, on: true },
+      200,
+      (await login("voter-" + i)).cookie,
+    );
+  await review(award);
+  await page.goto(origin + "/profile");
+  await click("Sign out");
+  await page.getByText("Sign in to see your collection").waitFor();
+  await request("profile", { name: "Revoked" }, 401, cookie);
+  await page.goto(origin + "/hall-of-fame");
+  await page.getByText("Local test award").click();
+  await click("Report this find");
+  await page.getByText("Sign in to report a find").waitFor();
+  await click("Continue with Google");
+  await click("Send report");
+  await page.getByText("Report received").waitFor();
+  assert.equal(
+    (await request("review?view=reports", null, 200, ownerSession)).data
+      .items[0].id,
+    id,
+  );
+  const correction = {
+    action: "correct",
+    creator: "ConfirmedCreator",
+    published: "2020-03-01",
+    original: approve.original,
+    evidence: "Publisher's archive",
+  };
+  await request("review", { id, ...correction }, 404);
+  await review({ ...correction, published: "2022-12-01" }, 400);
+  const ownerBrowser = await browser.newContext({
+    viewport: { width: 1024, height: 850 },
+  });
+  const desk = await ownerBrowser.newPage();
+  desk.setDefaultTimeout(6000);
+  desk.on("pageerror", (e) => errors.push(e.message));
+  await desk.route(/^https:\/\//, (route) =>
+    route.fulfill({ status: 403, body: "Blocked" }),
+  );
+  await googleButton(desk, "owner", ownerClaims);
+  const hidden = async (tab) => {
+    assert.equal(
+      await tab.locator('a[href^="/review"], [name="key"]').count(),
+      0,
+    );
+    assert.doesNotMatch(
+      await tab.locator("body").innerText(),
+      /Curator desk|Moderator key|Open review queue/i,
+    );
+    assert.doesNotMatch(await tab.title(), /Curator desk/i);
+  };
+  const missing = async (tab, path) => {
+    const response = await tab.goto(origin + path);
+    assert.equal(response.status(), 404);
+    assert.match(response.headers()["cache-control"], /no-store/);
+    await tab.getByRole("heading", { name: "Page not found" }).waitFor();
+    await hidden(tab);
+  };
+  await hidden(page);
+  await missing(page, "/review?view=reports");
+  await desk.goto(origin + "/profile");
+  await desk.getByText("Sign in to see your collection").waitFor();
+  await hidden(desk);
+  await missing(desk, "/review");
+  await desk.goto(origin + "/profile");
+  await desk
+    .getByRole("button", { name: "Sign in with Google", exact: true })
+    .click();
+  await desk.getByRole("button", { name: "Continue with Google" }).click();
+  await desk.locator('nav a[href="/review"]').click();
+  await desk.locator(".tabs").getByRole("link", { name: "Reports" }).click();
+  await desk.getByRole("button", { name: "Correct this find" }).click();
+  for (const name of ["creator", "published", "evidence"])
+    await desk.locator('[name="' + name + '"]').fill(correction[name]);
+  await desk
+    .getByRole("button", { name: "Save correction and close reports" })
+    .click();
+  await desk.getByText("Queue clear").waitFor();
+  const corrected = (await request("finds?id=" + id)).data.items[0];
+  assert.equal(corrected.creator, correction.creator);
+  assert.equal(corrected.published, correction.published);
+  assert.equal(corrected.award, award.award);
+  assert.equal(corrected.seconds, 5);
+  await review(correction, 409);
+  await request("report", { id, detail: "Broken link" }, 200, authenticated);
+  await review({ action: "remove", reason: "Local test" });
+  assert.equal((await request("finds?id=" + id)).data.items.length, 0);
+  await desk.goto(origin + "/review");
+  await desk.getByText("Queue clear").waitFor();
+  await page.goto(origin + "/profile");
+  await click("Sign out");
+  await page.getByText("Sign in to see your collection").waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(origin);
+  await click("Search");
+  await field("q", "potato");
+  await page.locator("dialog input").press("Enter");
+  await page.getByText("u/NotKnowPotato", { exact: true }).waitFor();
+  await click("Second 0");
+  await page.getByText("Sign in to second this find").waitFor();
+  await click("Continue with Google");
+  await page.locator(".second[aria-pressed=true]").waitFor();
+  await page.reload();
+  await page.locator(".second[aria-pressed=true]").waitFor();
+  await page.goto(origin + "/profile");
+  await page.getByRole("link", { name: "Seconded", exact: true }).click();
+  await page.locator(".inlinePicks .second[aria-pressed=true]").waitFor();
+  await page.getByText("u/NotKnowPotato", { exact: true }).waitFor();
+  await page.locator(".second").click();
+  await page.getByText("You haven’t seconded any finds yet.").waitFor();
+  await page.goto(origin + "/search?q=2015");
+  await page.getByText("u/NotKnowPotato", { exact: true }).waitFor();
+  await click("Second 0");
+  await page.locator(".second[aria-pressed=true]").waitFor();
+  await click("Menu");
+  await page
+    .getByText("Boards", { exact: true })
+    .filter({ visible: true })
+    .click();
+  await page.locator(".tabs").getByText("Reddit").click();
+  await page.getByText("u/NotKnowPotato", { exact: true }).waitFor();
+  await page.locator(".inlinePicks .second[aria-pressed=true]").waitFor();
+  const boardTab = (name) =>
+    page.locator(".tabs").getByRole("link", { name, exact: true }).click();
+  await boardTab("Twitter");
+  await inlineTweet.waitFor();
+  await page.getByLabel("Sort posts").selectOption("old");
+  await page.waitForURL("**/boards/twitter?sort=old");
+  await page
+    .locator(
+      '.card:first-child iframe.ready[title="Twitter post by @Horse_ebooks"]',
+    )
+    .waitFor();
+  assert.equal(await page.getByText("View find", { exact: true }).count(), 0);
+  await page.locator(".card:first-child .second").click();
+  await page.locator(".card:first-child .second[aria-pressed=true]").waitFor();
+  await boardTab("Instagram");
+  await page
+    .locator('iframe.ready[title="Instagram post by @world_record_egg"]')
+    .waitFor();
+  await boardTab("YouTube");
+  await page.locator('iframe.ready[title="YouTube post by jawed"]').waitFor();
+  await secondVideo.waitFor();
+  await boardTab("Stack Exchange");
+  await page.locator(".inlinePicks .sourcePost").getByText("bobince").waitFor();
+  await boardTab("TikTok");
+  await page
+    .locator(".inlinePicks .photoPost")
+    .getByText("@420doggface208")
+    .waitFor();
+  await boardTab("All");
+  assert.equal(await page.getByLabel("Sort posts").inputValue(), "old");
+  await page
+    .locator(".inlinePicks .card:first-child")
+    .getByRole("button", { name: "Details for jawed" })
+    .waitFor();
+  await page
+    .getByRole("button", { name: "Details for @dril" })
+    .scrollIntoViewIfNeeded();
+  await inlineTweet.waitFor();
+  assert.equal(await page.locator(".inlinePicks .foot a").count(), 9);
+  const sample = (await request("finds?id=zoo")).data.items[0];
+  await page.route("**/api/finds**", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            ...sample,
+            id: "example",
+            platform: "TikTok",
+            url: "https://www.tiktok.com/@example/video/6891234567890123456",
+            creator: "@example",
+          },
+          {
+            ...sample,
+            id: "comment",
+            url: sample.url + "&lc=abcde",
+            title: "A preserved comment",
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto(origin + "/boards");
+  await page.locator('iframe.ready[title="TikTok post by @example"]').waitFor();
+  await page.locator(".sourcePost").getByText("A preserved comment").waitFor();
+  assert.equal(await page.locator(".card iframe").count(), 1);
+  await page.unroute("**/api/finds**");
+  await page.route("**/api/finds**", (route) =>
+    route.fulfill({ status: 503, body: "Temporary outage" }),
+  );
+  await page.goto(origin);
+  await page.getByText(/Live archive paused/).waitFor();
+  await checkPlatform("Twitter", 2);
+  await checkPlatform("Instagram", 1);
+  assert(await page.locator(".second").first().isDisabled());
+  await click("Random find");
+  await page.getByText("Open original").waitFor();
+  await page.keyboard.press("Escape");
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
+  }
+  const linkOnly = await request(
+    "submit",
+    {
+      url: "https://www.tiktok.com/@example/video/6891234567890123456",
+      creator: "forged",
+      published: "2000-01-01",
+    },
+    201,
+    (await login("submitter-1")).cookie,
+  );
+  const nomination = (
+    await request("finds?view=mine", null, 200, linkOnly.cookie)
+  ).data.items[0];
+  assert.equal(nomination.creator, "@example");
+  assert.equal(
+    nomination.published,
+    new Date(Number(6891234567890123456n >> 32n) * 1000).toISOString(),
+  );
+  const comment = await request(
+    "submit",
+    { url: "https://www.youtube.com/watch?v=jNQXAC9IVRw&lc=testcomment" },
+    201,
+    (await login("submitter-2")).cookie,
+  );
+  const unresolved = (
+    await request("finds?view=mine", null, 200, comment.cookie)
+  ).data.items[0];
+  assert.equal(unresolved.creator, "");
+  assert.equal(unresolved.published, null);
+  assert.equal(unresolved.status, "pending");
+  await waitForScreening(unresolved.id);
+  const direct = await desk.goto(origin + "/review?view=verify");
+  assert.equal(direct.status(), 200);
+  assert.match(direct.headers()["cache-control"], /no-store/);
+  const flaggedCard = desk
+    .locator(".nomination")
+    .filter({ hasText: "The video page does not identify this commenter" });
+  await flaggedCard.waitFor();
+  assert.equal(await desk.locator('[name="key"]').count(), 0);
+  await desk.reload();
+  await flaggedCard.waitFor();
+  await desk.goto(origin + "/profile");
+  await desk
+    .locator("main")
+    .getByRole("link", { name: "Curator desk" })
+    .click();
+  await flaggedCard.waitFor();
+  await desk
+    .locator(".tabs")
+    .getByRole("link", { name: "Needs verification" })
+    .click();
+  await flaggedCard.waitFor();
+  assert.equal(await desk.locator('[name="key"]').count(), 0);
+  assert.equal(await desk.evaluate(() => document.body.scrollWidth), 1024);
+  await desk.setViewportSize({ width: 951, height: 850 });
+  assert(
+    await desk.locator(".bar").evaluate((bar) => {
+      const links = Array.from(bar.querySelectorAll("nav > a"));
+      return (
+        bar.scrollWidth <= bar.clientWidth &&
+        links.every((link) => link.offsetHeight === links[0].offsetHeight)
+      );
+    }),
+  );
+  const noKey = desk.waitForRequest(
+    (r) => r.method() === "POST" && r.url().endsWith("/api/review"),
+  );
+  await flaggedCard
+    .getByRole("button", { name: "Reject", exact: true })
+    .click();
+  assert.equal((await noKey).headers()["authorization"], undefined);
+  await flaggedCard.waitFor({ state: "detached" });
+  const otherTab = await ownerBrowser.newPage();
+  otherTab.setDefaultTimeout(5000);
+  await otherTab.route(/^https:\/\//, (route) => route.abort());
+  await otherTab.goto(origin + "/review");
+  await otherTab.getByRole("heading", { name: "Curator desk" }).waitFor();
+  await desk.getByRole("button", { name: "Sign out", exact: true }).click();
+  await otherTab.getByRole("heading", { name: "Page not found" }).waitFor();
+  await hidden(otherTab);
+  await otherTab.close();
+  await desk.waitForURL(origin + "/");
+  await desk.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+  await hidden(desk);
+  assert.equal(await desk.locator(".nomination").count(), 0);
+  await missing(desk, "/review/");
+  await ownerBrowser.close();
+  const rejected = (await request("finds?view=mine", null, 200, comment.cookie))
+    .data.items[0];
+  assert.equal(rejected.status, "rejected");
+  assert(rejected.reason);
+  assert.deepEqual(errors, []);
+  console.log("Passed isolated D1 and Chromium flows");
+} finally {
+  await browser?.close();
+  process.kill(-server.pid, "SIGTERM");
+  await delay(350);
+  rmSync(folder, { recursive: true, force: true });
+}

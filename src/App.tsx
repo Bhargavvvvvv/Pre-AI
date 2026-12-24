@@ -1,0 +1,1055 @@
+import {
+  useLayoutEffect,
+  useEffect,
+  useState,
+  useRef,
+  type ReactNode,
+} from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Ellipsis,
+  ArrowRight,
+  ArrowUpRight,
+  ArrowBigUp,
+  ChevronDown,
+  Search,
+  UserRound,
+  Plus,
+  Menu,
+  X,
+  Shuffle,
+  Link2,
+  Flag,
+  BadgeCheck,
+  ArrowLeft,
+  ChevronRight,
+} from "lucide-react";
+import { FaTwitter } from "react-icons/fa";
+import {
+  announcement,
+  boards,
+  secondsNeeded,
+  type Find,
+} from "../shared/archive";
+import { Pixel, Platform, Trophy } from "./Art";
+import {
+  api,
+  ApiError,
+  list,
+  dateLabel,
+  type Listing,
+  type Member,
+} from "./api";
+import { InlinePost, Picks } from "./InlinePost";
+import { GoogleSignIn, type Intent } from "./GoogleSignIn";
+import { Dialog, Original, Review, SearchForm, SendForm } from "./Forms";
+import "@fontsource-variable/dm-sans/index.css";
+import "@fontsource/jersey-10/latin-400.css";
+import "@fontsource/caveat/latin-700.css";
+import "@fontsource/space-mono/latin-400.css";
+import "./style.css";
+
+type Modal =
+  | "signin"
+  | "submit"
+  | "search"
+  | "report"
+  | "profile"
+  | "about"
+  | "announcement"
+  | "find";
+const title = "Museum of Unsupervised Human Brains";
+const platformPaths = boards.map((name) => {
+  const slug = name.toLowerCase().replace(" ", "-");
+  return { name, slug, path: "/boards/" + slug };
+});
+function Tweet({ open }: { open: () => void }) {
+  return (
+    <div className="tweetWrap">
+      <button
+        className="tweet"
+        onClick={open}
+        aria-label="View Sam Altman’s announcement"
+      >
+        <span className="tweetHeader">
+          <img src="/sama.jpg" width="40" height="40" alt="" />
+          <span>
+            <b>
+              Sam Altman <BadgeCheck fill="#199bea" stroke="white" size={18} />
+            </b>
+            <small>@sama</small>
+          </span>
+          <FaTwitter size={24} color="#1d9bf0" />
+        </span>
+        <span className="quote">
+          today we launched ChatGPT. try talking with it here:{" "}
+          <span>chat.openai.com</span>
+        </span>
+        <span className="time">
+          7:38 PM · Nov 30, 2022 <span>UTC</span>
+        </span>
+      </button>
+      <div className="annotation" aria-hidden="true">
+        The cutoff
+        <svg
+          viewBox="0 0 96 53"
+          width="84"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M79 3Q72 44 6 34M19 24L5 34L19 45" />
+        </svg>
+      </div>
+    </div>
+  );
+}
+function Hero({ open }: { open: () => void }) {
+  return (
+    <section className="hero">
+      <h1>
+        Museum of Unsupervised
+        <br />
+        <span>Human Brains</span>
+      </h1>
+      <p>
+        A community archive of the funniest, weirdest and most brilliant
+        <br className="wide" /> things humans posted before ChatGPT.
+      </p>
+      <Tweet open={open} />
+    </section>
+  );
+}
+function PostMetadata({ item }: { item: Find }) {
+  return (
+    <div className="row postMetadata">
+      <Platform name={item.platform} />
+      {item.id === "regex" && (
+        <a
+          className="textlink"
+          href="https://creativecommons.org/licenses/by-sa/4.0/"
+          target="_blank"
+          rel="noreferrer"
+        >
+          CC BY-SA 4.0
+        </a>
+      )}
+      <small>{dateLabel(item.published)}</small>
+    </div>
+  );
+}
+function App() {
+  const [paging, setPaging] = useState(false);
+  const [location, locate] = useState(window.location.href),
+    [menu, setMenu] = useState(""),
+    [modal, show] = useState<Modal>(),
+    [intent, setIntent] = useState<Intent>("account"),
+    [selected, pick] = useState<Find>(),
+    [data, set] = useState<Listing>({ items: [], me: null }),
+    [loading, load] = useState(true),
+    [error, fail] = useState(""),
+    [epoch, refresh] = useState(0),
+    [busy, voting] = useState(false),
+    [toast, tell] = useState("");
+  const url = new URL(location),
+    [page = "", id = ""] = url.pathname.slice(1).split("/"),
+    home = page === "",
+    params = url.searchParams;
+  const picksPlatform =
+    platformPaths.find(({ slug }) => slug === params.get("platform")) ??
+    platformPaths[0];
+  const board = platformPaths.find(({ slug }) => slug === id)?.name,
+    view = params.get("view") || "pending",
+    sort = params.get("sort") || "new",
+    q = params.get("q") || "";
+  const { items, me, offline } = data;
+  const isAdmin = page === "review",
+    hall = page === "hall-of-fame",
+    mine = page === "profile",
+    seconded = mine && view === "seconded",
+    detail = page === "find";
+  const header = useRef<HTMLElement>(null);
+  const sessionChannel = useRef<BroadcastChannel | null>(null);
+  const sectionTitle = home
+    ? "Curator’s Picks"
+    : hall
+      ? "Hall of Fame"
+      : mine
+        ? "My collection"
+        : page === "collector"
+          ? items[0]?.name || "Collector"
+          : page === "search"
+            ? "Search the archive"
+            : isAdmin
+              ? me?.curator
+                ? "Curator desk"
+                : loading
+                  ? ""
+                  : "Page not found"
+              : detail
+                ? "Find"
+                : board || "All boards";
+  const canReview = isAdmin && me?.curator === true;
+  function loadListing(params: URLSearchParams, signal?: AbortSignal) {
+    return list(params, { review: isAdmin, signal });
+  }
+  function reload() {
+    refresh((v) => v + 1);
+  }
+  function close() {
+    show(undefined);
+    setMenu("");
+  }
+  function go(path: string) {
+    history.pushState(null, "", path);
+    close();
+    locate(window.location.href);
+    window.scrollTo(0, 0);
+    if (window.location.href === location) reload();
+  }
+  function choosePicks(slug: string) {
+    if (slug === picksPlatform.slug) return;
+    history.pushState(null, "", "/?platform=" + slug);
+    load(true);
+    locate(window.location.href);
+  }
+  function popup(value: Modal) {
+    setMenu("");
+    show(value);
+  }
+  function signIn(next: Intent) {
+    setIntent(next);
+    popup("signin");
+  }
+  function signedIn(member: Member) {
+    sessionChannel.current?.postMessage("changed");
+    set((d) => ({ ...d, me: member }));
+    if (intent === "vote" && selected) {
+      close();
+      void vote(selected).finally(reload);
+    } else {
+      if (intent === "submit" || intent === "report") popup(intent);
+      else close();
+      reload();
+    }
+  }
+  async function signOut() {
+    try {
+      await api("auth/logout", {});
+      sessionChannel.current?.postMessage("changed");
+      window.google?.accounts.id.disableAutoSelect();
+      pick(undefined);
+      if (isAdmin) {
+        history.replaceState(null, "", "/");
+        locate(window.location.href);
+      }
+      done();
+      tell("Signed out.");
+    } catch (e) {
+      tell((e as Error).message);
+    }
+  }
+  function done() {
+    close();
+    reload();
+  }
+  useEffect(() => {
+    // Discard any private content after a session change in another tab
+    // or when restoring a page from the browser's back/forward cache.
+    const reset = () => {
+      pick(undefined);
+      done();
+    };
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) reset();
+    };
+    const channel =
+      "BroadcastChannel" in window
+        ? new BroadcastChannel("museum-session")
+        : null;
+    sessionChannel.current = channel;
+    if (channel) channel.onmessage = reset;
+    window.addEventListener("pageshow", restore);
+    return () => {
+      window.removeEventListener("pageshow", restore);
+      sessionChannel.current = null;
+      channel?.close();
+    };
+  }, []);
+  useEffect(() => {
+    const back = () => {
+      close();
+      locate(window.location.href);
+    };
+    const outside = (e: PointerEvent) => {
+      if (!header.current?.contains(e.target as Node)) setMenu("");
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenu("");
+    };
+    window.addEventListener("popstate", back);
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      window.removeEventListener("popstate", back);
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, []);
+  useEffect(() => {
+    if (toast) {
+      const t = setTimeout(() => tell(""), 3400);
+      return () => clearTimeout(t);
+    }
+  }, [toast]);
+  function filters() {
+    const p = new URLSearchParams();
+    if (home || hall || mine || isAdmin)
+      p.set("view", home ? "picks" : hall ? "hall" : mine ? "mine" : view);
+    if (seconded) p.set("view", "seconded");
+    if (home) p.set("board", picksPlatform.name);
+    if (page === "boards" && board) p.set("board", board);
+    if (page === "collector") p.set("collector", id);
+    if (detail) p.set("id", id);
+    if (page === "search" && q) p.set("q", q);
+    if (sort !== "new") p.set("sort", sort);
+    return p;
+  }
+  useEffect(() => {
+    document.title =
+      home || !sectionTitle
+        ? title
+        : (detail ? items[0]?.creator || "Find" : sectionTitle) + " · MUHB";
+  }, [home, detail, sectionTitle, items]);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    set({ items: [], me: null });
+    fail("");
+    load(true);
+    loadListing(filters(), signal)
+      .then((r) => {
+        if (!signal.aborted) set(r);
+      })
+      .catch((e) => {
+        if (!signal.aborted) {
+          if (!(isAdmin && e.status === 404)) fail(e.message);
+          set({ items: [], me: null });
+        }
+      })
+      .finally(() => {
+        if (!signal.aborted) load(false);
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [location, epoch]);
+  // Refresh only in-flight nominations. Keep the rest of the queue mounted
+  // so an automatic result never clears a curator's unsaved edits.
+  useEffect(() => {
+    if (!(canReview || (mine && !seconded))) return;
+    const pending = items.filter(
+      (i) => i.status === "pending" && i.screening === "checking",
+    );
+    if (!pending.length) return;
+    const controller = new AbortController();
+    let timer: number;
+    async function poll() {
+      try {
+        const updates = await Promise.all(
+          pending.map(async (item) => {
+            const p = filters();
+            p.set("id", item.id);
+            const result = await loadListing(p, controller.signal);
+            return [item.id, result.items[0]] as const;
+          }),
+        );
+        if (controller.signal.aborted) return;
+        const byId = new Map(updates);
+        set((current) => ({
+          ...current,
+          items: current.items.flatMap((item) => {
+            if (!byId.has(item.id)) return [item];
+            const updated = byId.get(item.id);
+            return updated ? [updated] : [];
+          }),
+        }));
+      } catch {
+        if (!controller.signal.aborted) timer = window.setTimeout(poll, 5000);
+      }
+    }
+    timer = window.setTimeout(poll, 2200);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [items, location]);
+  async function more() {
+    setPaging(true);
+    const p = filters();
+    p.set("offset", String(items.length));
+    try {
+      const r = await loadListing(p);
+      if (window.location.href === location)
+        set((current) => {
+          const seen = new Set(current.items.map((i) => i.id));
+          return {
+            ...r,
+            items: [
+              ...current.items,
+              ...r.items.filter((i) => !seen.has(i.id)),
+            ],
+          };
+        });
+    } catch (e) {
+      tell((e as Error).message);
+    } finally {
+      setPaging(false);
+    }
+  }
+  useEffect(() => {
+    if (modal === "find" && selected) {
+      const current = items.find((i) => i.id === selected.id);
+      if (current) pick(current);
+    }
+  }, [items]);
+  function inspect(item: Find) {
+    pick(item);
+    popup("find");
+  }
+  function random() {
+    const other = items.filter((i) => i.id !== selected?.id);
+    inspect(other[Math.floor(Math.random() * other.length)] || items[0]);
+  }
+  async function vote(item: Find) {
+    voting(true);
+    try {
+      const { seconds, voted, me } = await api<{
+        seconds: number;
+        voted: number;
+        me: Member;
+      }>("vote", {
+        id: item.id,
+        on: !item.voted,
+      });
+      if (window.location.href !== location) return;
+      const updated = { ...item, seconds, voted };
+      set((d) => ({
+        ...d,
+        me,
+        items:
+          seconded && !voted
+            ? d.items.filter((i) => i.id !== item.id)
+            : d.items.map((i) => (i.id === item.id ? updated : i)),
+      }));
+      pick((current) => (current?.id === item.id ? updated : current));
+      tell(voted ? "You seconded this find." : "Second withdrawn.");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        set((d) => ({ ...d, me: null }));
+        pick(item);
+        signIn(item.voted ? "account" : "vote");
+      } else tell((e as Error).message);
+    } finally {
+      voting(false);
+    }
+  }
+  function link(path: string, children: ReactNode, cls = "") {
+    return (
+      <a
+        className={cls}
+        href={path}
+        aria-current={cls === "active" || cls === "chosen" ? "page" : undefined}
+        onClick={(e) => {
+          if (!e.metaKey && !e.ctrlKey && !e.shiftKey) {
+            e.preventDefault();
+            go(path);
+          }
+        }}
+      >
+        {children}
+      </a>
+    );
+  }
+  function second(item: Find) {
+    const own = me?.id === item.collector;
+    return (
+      <button
+        className="second"
+        disabled={busy || offline || own}
+        aria-pressed={!!item.voted}
+        onClick={() => {
+          if (me) void vote(item);
+          else {
+            pick(item);
+            signIn("vote");
+          }
+        }}
+        title={
+          own
+            ? "Your own nomination"
+            : item.voted
+              ? "Withdraw second"
+              : "Second this nomination"
+        }
+      >
+        <ArrowBigUp size={19} fill={item.voted ? "currentColor" : "none"} />
+        {item.voted ? "Seconded" : "Second"}
+        <span>{item.seconds}</span>
+      </button>
+    );
+  }
+  function card(item: Find) {
+    return (
+      <article className="card" key={item.id}>
+        <InlinePost item={item}>
+          <PostMetadata item={item} />
+          <button className="post" onClick={() => inspect(item)}>
+            <strong>{item.title || item.creator}</strong>
+            <span>{item.title ? item.creator : item.url}</span>
+          </button>
+        </InlinePost>
+        <div className="row foot">
+          {second(item)}
+          <div className="line">
+            <a
+              className="detailLink"
+              href={item.url}
+              aria-label={"Open original on " + item.platform}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Original <ArrowUpRight size={16} />
+            </a>
+            <button
+              type="button"
+              className="icon"
+              aria-label={"Details for " + item.creator}
+              title="Find details"
+              onClick={() => inspect(item)}
+            >
+              <Ellipsis size={20} />
+            </button>
+          </div>
+        </div>
+      </article>
+    );
+  }
+  function exhibit(item: Find) {
+    return (
+      <div className="stack exhibit">
+        <InlinePost item={item}>
+          <div className="stack">
+            <PostMetadata item={item} />
+            <h3>{item.title || item.creator}</h3>
+            {item.title && <b className="byline">{item.creator}</b>}
+          </div>
+        </InlinePost>
+        {item.collector !== "museum" && (
+          <span className="byline">
+            Collected by{" "}
+            {link("/collector/" + item.collector, item.name, "textlink")}
+          </span>
+        )}
+        <Original item={item} />
+        {item.award && (
+          <div className="award">
+            <Pixel kind={item.trophy!} size={26} />
+            {item.award}
+          </div>
+        )}
+        <div className="row actions">
+          {second(item)}
+          <div className="line">
+            <button
+              className="detailLink"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(
+                    window.location.origin + "/find/" + item.id,
+                  );
+                  tell("Museum link copied.");
+                } catch {
+                  go("/find/" + item.id);
+                }
+              }}
+            >
+              <Link2 size={17} /> Copy link
+            </button>
+            <button
+              className="icon"
+              aria-label="Report this find"
+              title="Report this find"
+              onClick={() => {
+                pick(item);
+                me ? popup("report") : signIn("report");
+              }}
+            >
+              <Flag size={17} />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  const boardsMenu = (
+    <div id="board-menu" className="boardMenu">
+      {link("/boards", "All boards")}
+      {platformPaths.map(({ name, path }) => (
+        <div key={name}>{link(path, <Platform name={name} />)}</div>
+      ))}
+    </div>
+  );
+  const entry = (
+    <button
+      className="btn pink submit"
+      onClick={() => (me ? popup("submit") : signIn("submit"))}
+    >
+      <Plus size={19} strokeWidth={2.6} />
+      Submit a find
+    </button>
+  );
+  return (
+    <>
+      <header ref={header}>
+        <div className="bar">
+          {link(
+            "/",
+            <>
+              <img src="/brain.svg" width="48" alt="" />
+              MUHB
+            </>,
+            "logo",
+          )}
+          <nav
+            id="site-navigation"
+            aria-label="Main"
+            className={menu === "mobile" ? "shown" : ""}
+          >
+            {link("/", "Home", home ? "active" : "")}
+            <div className="navBoards">
+              <button
+                onClick={() => setMenu(menu === "boards" ? "" : "boards")}
+                aria-controls="board-menu"
+                aria-expanded={menu === "boards"}
+                className={page === "boards" ? "active" : ""}
+              >
+                Boards <ChevronDown size={16} />
+              </button>
+              {menu === "boards" && boardsMenu}
+            </div>
+            <div className="mobileBoards">{link("/boards", "Boards")}</div>
+            {link(
+              "/hall-of-fame",
+              <>
+                <Pixel kind="Cup" size={21} /> Hall of Fame
+              </>,
+              hall ? "active" : "",
+            )}
+            <button onClick={() => popup("about")}>About</button>
+            {me?.curator &&
+              link("/review", "Curator desk", isAdmin ? "active" : "")}
+            <div className="mobileBoards">
+              {me ? (
+                link("/profile", "My collection")
+              ) : (
+                <button onClick={() => signIn("account")}>Sign in</button>
+              )}
+            </div>
+          </nav>
+          <div className="tools">
+            <button
+              className="icon"
+              aria-label="Search"
+              onClick={() => popup("search")}
+            >
+              <Search size={22} />
+            </button>
+            {me ? (
+              link(
+                "/profile",
+                <UserRound size={22} aria-label="Collector profile" />,
+                "icon person",
+              )
+            ) : (
+              <button
+                className="textlink person"
+                onClick={() => signIn("account")}
+              >
+                Sign in
+              </button>
+            )}
+            {entry}
+            <button
+              className="icon burger"
+              aria-label="Menu"
+              aria-controls="site-navigation"
+              aria-expanded={menu === "mobile"}
+              onClick={() => setMenu(menu === "mobile" ? "" : "mobile")}
+            >
+              {menu === "mobile" ? <X /> : <Menu />}
+            </button>
+          </div>
+        </div>
+      </header>
+      <main>
+        {home && <Hero open={() => popup("announcement")} />}
+        <section className={"wrap " + (home ? "picks" : "inner")}>
+          {detail ? (
+            link(
+              items[0]
+                ? platformPaths.find((p) => p.name === items[0].platform)
+                    ?.path || "/boards"
+                : "/boards",
+              <>
+                <ArrowLeft size={17} /> {items[0]?.platform || "All boards"}
+              </>,
+              "detailLink",
+            )
+          ) : (
+            <div className="row heading">
+              <h2>
+                {home && <Pixel kind="Star" size={32} />}
+                {hall && <Pixel kind="Cup" size={40} />}
+                {sectionTitle}
+              </h2>
+              {home ? (
+                <button
+                  className="btn shuffle"
+                  disabled={loading || !items.length}
+                  onClick={random}
+                >
+                  <Shuffle size={17} />
+                  Random find
+                </button>
+              ) : page === "boards" ? (
+                <select
+                  className="order"
+                  aria-label="Sort posts"
+                  value={sort}
+                  onChange={(e) => go(url.pathname + "?sort=" + e.target.value)}
+                >
+                  <option value="new">Newest finds</option>
+                  <option value="top">Most seconded</option>
+                  <option value="old">Oldest posts</option>
+                </select>
+              ) : mine && me ? (
+                <button className="btn" onClick={() => popup("profile")}>
+                  Edit name
+                </button>
+              ) : null}
+            </div>
+          )}
+          {home && (
+            <div
+              className="pickPlatforms"
+              role="group"
+              aria-label="Filter picks by platform"
+            >
+              {platformPaths.map(({ name, slug }) => (
+                <button
+                  key={slug}
+                  aria-pressed={slug === picksPlatform.slug}
+                  onClick={() => choosePicks(slug)}
+                >
+                  <Platform name={name} />
+                </button>
+              ))}
+            </div>
+          )}
+          {page === "boards" && (
+            <div className="tabs boardTabs">
+              {link(
+                sort === "new" ? "/boards" : "/boards?sort=" + sort,
+                "All",
+                !board ? "chosen" : "",
+              )}
+              {platformPaths.map(({ name, path }) => (
+                <span key={path}>
+                  {link(
+                    sort === "new" ? path : path + "?sort=" + sort,
+                    <Platform name={name} />,
+                    name === board ? "chosen" : "",
+                  )}
+                </span>
+              ))}
+            </div>
+          )}
+          {page === "search" && <SearchForm key={q} go={go} initial={q} />}
+          {mine && me && (
+            <>
+              <p className="profileInfo">
+                Signed in as <strong>{me.name}</strong> ·{" "}
+                <button className="textlink" onClick={signOut}>
+                  Sign out
+                </button>
+              </p>
+              <div className="tabs">
+                {me.curator && link("/review", "Curator desk")}
+                {link("/profile", "Nominations", !seconded ? "chosen" : "")}
+                {link(
+                  "/profile?view=seconded",
+                  "Seconded",
+                  seconded ? "chosen" : "",
+                )}
+              </div>
+            </>
+          )}
+          {hall && (
+            <p className="intro">
+              Pick a trophy to see what earned it. After the opening curator
+              awards, a curator can induct a find once {secondsNeeded} visitors
+              have seconded it.
+            </p>
+          )}
+          {canReview && (
+            <div className="tabs">
+              {["pending", "verify", "reports", "eligible"].map((v) => (
+                <span key={v}>
+                  {link(
+                    "/review?view=" + v,
+                    v === "eligible"
+                      ? "Hall candidates"
+                      : v === "pending"
+                        ? "Pending"
+                        : v === "verify"
+                          ? "Needs verification"
+                          : "Reports",
+                    view === v ? "chosen" : "",
+                  )}
+                </span>
+              ))}
+              <button onClick={signOut}>Sign out</button>
+            </div>
+          )}
+          {offline && (
+            <p className="error" role="status">
+              Live archive paused. You can still browse the opening collection.
+              Voting and submissions need a live connection.{" "}
+              <button className="textlink" onClick={reload}>
+                Reconnect
+              </button>
+            </p>
+          )}
+          {loading ? (
+            <p role="status">Unearthing finds…</p>
+          ) : error ? (
+            <div className="empty">
+              {error}{" "}
+              <button className="textlink" onClick={reload}>
+                Try again
+              </button>
+            </div>
+          ) : isAdmin && !canReview ? (
+            <div className="empty">
+              {link("/", "Back to the museum", "btn")}
+            </div>
+          ) : mine && !me ? (
+            <div className="empty">
+              <Pixel kind="Brain" size={62} />
+              <h3>Sign in to see your collection</h3>
+              <button className="btn pink" onClick={() => signIn("account")}>
+                Sign in with Google
+              </button>
+            </div>
+          ) : !items.length ? (
+            <div className="empty">
+              <Pixel kind="Brain" size={62} />
+              <h3>
+                {isAdmin
+                  ? "Queue clear"
+                  : detail
+                    ? "This find isn’t on display."
+                    : seconded
+                      ? "You haven’t seconded any finds yet."
+                      : page === "search" && q
+                        ? "No matching finds."
+                        : mine
+                          ? "No nominations yet."
+                          : "No finds here yet."}
+              </h3>
+              {!isAdmin &&
+                (detail || seconded ? (
+                  link("/boards", "Explore all boards", "btn")
+                ) : page === "search" && q ? (
+                  <div className="line emptySearch">
+                    {link("/search", "Clear search", "btn")}
+                    {entry}
+                  </div>
+                ) : (
+                  entry
+                ))}
+            </div>
+          ) : detail ? (
+            <div className="single">{exhibit(items[0])}</div>
+          ) : hall ? (
+            <div className="shelf">
+              {items.map((i) => (
+                <button key={i.id} onClick={() => inspect(i)}>
+                  <Trophy item={i} />
+                  <strong>{i.award}</strong>
+                  <small>
+                    {i.creator} ·{" "}
+                    {i.collector === "museum"
+                      ? "Curator award"
+                      : "Community award"}
+                  </small>
+                </button>
+              ))}
+            </div>
+          ) : mine && !seconded ? (
+            <div>
+              {items.map((i) =>
+                i.status === "published" ? (
+                  <div className="publishedRecord" key={i.id}>
+                    <b>Published</b>
+                    {card(i)}
+                  </div>
+                ) : (
+                  <article className="record" key={i.id}>
+                    <div className="row">
+                      <Platform name={i.platform} />
+                      <b>{i.status}</b>
+                    </div>
+                    {i.status === "pending" && (
+                      <small>
+                        {i.screening === "checking"
+                          ? "Checking the source…"
+                          : i.screening === "verify"
+                            ? "A curator will verify the details."
+                            : "Awaiting a curator’s decision."}
+                      </small>
+                    )}
+                    {(i.title || i.creator) && <h3>{i.title || i.creator}</h3>}
+                    <a
+                      className="textlink"
+                      href={i.url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {i.url}
+                    </a>
+                    {i.reason && <p>{i.reason}</p>}
+                  </article>
+                ),
+              )}
+            </div>
+          ) : isAdmin ? (
+            items.map((i) => (
+              <Review
+                key={i.id + "-" + i.screening}
+                item={i}
+                view={view}
+                done={reload}
+              />
+            ))
+          ) : (
+            <Picks>{items.map(card)}</Picks>
+          )}
+          {data.more && !loading && (
+            <button className="btn more" disabled={paging} onClick={more}>
+              {paging ? "Loading…" : "Load more"}
+            </button>
+          )}
+          {home &&
+            link(
+              picksPlatform.path,
+              <>
+                Explore the {picksPlatform.name} board <ArrowRight size={17} />
+              </>,
+              "btn more",
+            )}
+        </section>
+      </main>
+      <footer>
+        <div className="wrap row">
+          <span>
+            <img src="/brain.svg" alt="" width="31" /> {title}
+          </span>
+          <div className="line">
+            <button onClick={() => popup("about")}>About</button>
+          </div>
+        </div>
+      </footer>
+      {modal && (
+        <Dialog
+          key={modal}
+          title={modal === "find" ? "Find details" : modal}
+          close={close}
+        >
+          {modal === "signin" ? (
+            <GoogleSignIn intent={intent} done={signedIn} />
+          ) : modal === "search" ? (
+            <div className="stack">
+              <h2>Search the archive</h2>
+              <SearchForm go={go} />
+            </div>
+          ) : modal === "about" || modal === "announcement" ? (
+            <div className="stack">
+              <Pixel kind="Brain" size={56} />
+              <h2>{modal === "about" ? "About the museum" : "The cutoff"}</h2>
+              <p>
+                {title} collects remarkable things people posted before ChatGPT
+                launched. The clock stops at Sam Altman’s announcement on
+                November 30, 2022 at 19:38:38.421 UTC.
+              </p>
+              <a
+                href={announcement}
+                target="_blank"
+                rel="noreferrer"
+                className="detailLink"
+              >
+                Read the announcement <ArrowUpRight size={17} />
+              </a>
+              <p>
+                Just submit the original link. Curators verify the creator and
+                publication date before a find goes on display.
+              </p>
+              <p>
+                Give a find your second to put it in the running. Once{" "}
+                {secondsNeeded} visitors second a nomination, curators can award
+                it a place in the Hall of Fame. Each Google account gets one
+                second per find, and you can withdraw it.
+              </p>
+              <p>
+                Use the flag on any find to report a broken link, request a
+                correction or ask for removal. Previews connect to the original
+                platform as you scroll.
+              </p>
+              <button className="btn pink" onClick={() => go("/boards")}>
+                Explore the boards <ChevronRight size={18} />
+              </button>
+            </div>
+          ) : modal === "find" ? (
+            selected && exhibit(selected)
+          ) : (
+            <SendForm
+              mode={modal}
+              me={me}
+              go={go}
+              done={done}
+              item={selected}
+              expired={() => {
+                set((d) => ({ ...d, me: null }));
+                signIn(modal === "profile" ? "account" : modal);
+              }}
+            />
+          )}
+          {toast && (
+            <div role="status" className="toast">
+              {toast}
+            </div>
+          )}
+        </Dialog>
+      )}
+      {toast && !modal && (
+        <div role="status" className="toast">
+          {toast}
+        </div>
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);
