@@ -570,39 +570,29 @@ function App() {
   function second(item: Find) {
     const own = me?.id === item.collector;
     return (
-      <div className="voteCounts">
-        <button
-          className="second"
-          disabled={busy || offline || own}
-          aria-pressed={!!item.voted}
-          onClick={() => {
-            if (me) void vote(item);
-            else {
-              pick(item);
-              signIn("vote");
-            }
-          }}
-          title={
-            own
-              ? "Your own nomination"
-              : item.voted
-                ? "Withdraw second"
-                : "Second this nomination"
+      <button
+        className="second"
+        disabled={busy || offline || own}
+        aria-pressed={!!item.voted}
+        onClick={() => {
+          if (me) void vote(item);
+          else {
+            pick(item);
+            signIn("vote");
           }
-        >
-          <ArrowBigUp size={19} fill={item.voted ? "currentColor" : "none"} />
-          {item.voted ? "Seconded" : "Second"}
-          <span>{item.seconds}</span>
-        </button>
-        {item.demo_seconds > 0 && (
-          <small
-            className="demoVotes"
-            title="Simulated votes. Only real seconds count toward rankings and awards."
-          >
-            {item.demo_seconds} demo votes
-          </small>
-        )}
-      </div>
+        }}
+        title={
+          own
+            ? "Your own nomination"
+            : item.voted
+              ? "Withdraw second"
+              : "Second this nomination"
+        }
+      >
+        <ArrowBigUp size={19} fill={item.voted ? "currentColor" : "none"} />
+        {item.voted ? "Seconded" : "Second"}
+        {item.seconds > 0 && <span>{item.seconds}</span>}
+      </button>
     );
   }
   function card(item: Find) {
@@ -1088,11 +1078,6 @@ function App() {
                 {secondsNeeded} visitors second a nomination, curators can award
                 it a place in the Hall of Fame. Each Google account gets one
                 second per find, and you can withdraw it.
-              </p>
-              <p>
-                The opening collection also shows simulated counts labeled “demo
-                votes”. Only real seconds affect rankings and Hall of Fame
-                eligibility.
               </p>
               <p>
                 Use the flag on any find to report a broken link, request a

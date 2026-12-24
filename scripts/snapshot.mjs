@@ -11,7 +11,7 @@ for (const file of readdirSync("migrations")
 const items = db
   .prepare(
     `SELECT f.id,url,platform,creator,title,collector,published,status,featured,
-      protected_music,seconds,demo_seconds,source_license,award,trophy,name,0 as voted
+      protected_music,seconds,source_license,award,trophy,name,0 as voted
       FROM finds f JOIN collectors c ON c.id=f.collector
       WHERE f.status='published' AND f.collector='museum'
       ORDER BY f.featured DESC,f.id`,

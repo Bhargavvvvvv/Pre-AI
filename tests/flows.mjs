@@ -253,10 +253,10 @@ try {
   );
   await inlineTweet.waitFor();
   assert.equal((await inlineTweet.boundingBox()).height, 365);
-  assert.equal(await page.locator(".demoVotes").count(), 2);
-  assert.match(
-    await page.locator(".demoVotes").first().innerText(),
-    /^\d+ demo votes$/,
+  assert.equal(await page.locator(".demoVotes, .second span").count(), 0);
+  assert.equal(
+    "demo_seconds" in (await request("finds?id=candles")).data.items[0],
+    false,
   );
   assert.equal(
     (await request("review?view=eligible", null, 200, ownerSession)).data.items
@@ -446,7 +446,7 @@ try {
   await review({ ...approve, published: "2022-11-30T19:38:38.420Z" });
   const published = (await request("finds?id=" + id)).data.items[0];
   assert.equal(published.title, approve.original);
-  assert.equal(published.demo_seconds, 0);
+  assert.equal("demo_seconds" in published, false);
   assert.equal("note" in published, false);
   for (const key of ["screening", "check_note", "evidence", "check_started"])
     assert.equal(key in published, false);
@@ -596,12 +596,16 @@ try {
   await field("q", "potato");
   await page.locator("dialog input").press("Enter");
   await page.getByText("u/NotKnowPotato", { exact: true }).waitFor();
-  await click("Second 0");
+  await click("Second");
   await page.getByText("Sign in to second this find").waitFor();
   await click("Continue with Google");
   await page.locator(".second[aria-pressed=true]").waitFor();
   await page.reload();
   await page.locator(".second[aria-pressed=true]").waitFor();
+  assert.equal(
+    await page.locator(".second[aria-pressed=true] span").innerText(),
+    "1",
+  );
   await page.goto(origin + "/profile");
   await page.getByRole("link", { name: "Seconded", exact: true }).click();
   await page.locator(".inlinePicks .second[aria-pressed=true]").waitFor();
@@ -610,7 +614,7 @@ try {
   await page.getByText("You haven’t seconded any finds yet.").waitFor();
   await page.goto(origin + "/search?q=2015");
   await page.getByText("u/NotKnowPotato", { exact: true }).waitFor();
-  await click("Second 0");
+  await click("Second");
   await page.locator(".second[aria-pressed=true]").waitFor();
   await click("Menu");
   assert.equal(await page.getByText("Boards", { exact: true }).count(), 0);

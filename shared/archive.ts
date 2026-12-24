@@ -30,7 +30,6 @@ export interface Find {
   published: string | null;
   status: "pending" | "published" | "rejected" | "removed";
   seconds: number;
-  demo_seconds: number;
   source_license: "2.5" | "3.0" | "4.0" | null;
   voted: number;
   award: string | null;

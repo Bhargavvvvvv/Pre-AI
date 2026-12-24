@@ -10,7 +10,7 @@
 - **Nominate** a post with just its link. The museum checks for duplicates and looks up the author and date before a curator reviews it.
 - **Second** a find once per Google account. With five votes, it qualifies for the Hall of Fame. A curator chooses the winners and awards each a pixel trophy and a title.
 
-The opening collection has **20 finds per platform**. Counts labeled *demo votes* are simulated. Only real seconds affect rankings and awards.
+The opening collection has **20 finds per platform**.
 
 ## Hall of Fame
 

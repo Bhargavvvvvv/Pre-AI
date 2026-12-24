@@ -37,13 +37,13 @@ test("The live seed and public snapshot have 20 distinct, sourced finds per plat
       assert.match(row.source_license, /^[234]\.0$/);
     const item = json.find((i) => i.id === row.id);
     assert(item);
+    assert.equal("demo_seconds" in item, false);
     for (const field of [
       "url",
       "creator",
       "title",
       "published",
       "source_license",
-      "demo_seconds",
       "seconds",
     ])
       assert.equal(item[field], row[field]);
