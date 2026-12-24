@@ -3,6 +3,10 @@ import { linkMetadata } from "../../server/metadata";
 import {
   boards,
   checkDate,
+  launchMode,
+  publicSeconds,
+  utcDay,
+  type LaunchSummary,
   parseSource,
   sourceKey,
   secondsNeeded,
@@ -135,6 +139,39 @@ export const onRequest: PagesFunction<Env> = async ({
           100000,
           Math.max(0, Number(p.get("offset")) | 0),
         );
+        let launch: LaunchSummary | undefined;
+        if (
+          launchMode &&
+          !admin &&
+          board &&
+          !view &&
+          !collector &&
+          !id &&
+          !q &&
+          boards.some((b) => b === board)
+        ) {
+          // Carry the UTC day across pages so an infinite scroll spanning midnight
+          // keeps the same lead item. Only published finds contribute to the total.
+          const today = utcDay();
+          const day =
+            offset && Number(p.get("day")) === today - 1 ? today - 1 : today;
+          const summary = await query(
+            `SELECT (SELECT count(*) FROM finds WHERE status='published') AS total,
+               (SELECT id FROM finds WHERE platform=? AND status='published' AND featured>0
+                ORDER BY id LIMIT 1 OFFSET (? % MAX(1, (SELECT count(*) FROM finds
+                  WHERE platform=? AND status='published' AND featured>0)))) AS dailyId`,
+            board,
+            day,
+            board,
+          ).first<{ total: number; dailyId: string | null }>();
+          if (summary) {
+            launch = { ...summary, day };
+            if (launch.dailyId && p.get("sort") === "featured") {
+              order = "(f.id=?) DESC," + order;
+              args.push(launch.dailyId);
+            }
+          }
+        }
         const { results } = await query(
           "SELECT " +
             fields +
@@ -177,7 +214,12 @@ export const onRequest: PagesFunction<Env> = async ({
             );
         }
         return send({
-          items: results.slice(0, 12),
+          items: results
+            .slice(0, 12)
+            .map((item) =>
+              admin ? item : { ...item, seconds: publicSeconds(item.seconds) },
+            ),
+          launch,
           more: results.length > 12,
           me,
         });
@@ -329,7 +371,7 @@ export const onRequest: PagesFunction<Env> = async ({
         find.collector !== me!.id,
         "You can’t second your own nomination.",
       );
-      return send({ ...find, me });
+      return send({ ...find, seconds: publicSeconds(find.seconds), me });
     }
     if (route === "report") {
       const r = await query(

@@ -1571,3 +1571,73 @@ dialog .toast {
   font-weight: 700;
   line-height: 2.2;
 }
+
+/* The count covers the entire public collection, regardless of tab or page. */
+.picks .heading {
+  justify-content: flex-start;
+  gap: 18px;
+}
+.preserved {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  line-height: 1;
+  background: #ffedac;
+  border: 1.5px solid var(--ink);
+  padding: 4px 12px;
+  border-radius: 20px;
+}
+.preserved strong {
+  font: 400 27px/1 var(--pixel);
+}
+.picks .feedTools {
+  margin-left: auto;
+}
+.pickLabel {
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 750;
+  margin: -3px 0 12px;
+  width: fit-content;
+}
+.dailyPick {
+  background: #fff4ce;
+}
+.dailyPick .pickLabel {
+  border-radius: 6px;
+  padding: 4px 9px;
+  background: #ffdf72;
+  border: 1.5px solid var(--ink);
+}
+@media (max-width: 880px) {
+  .picks .heading {
+    flex-wrap: wrap;
+    gap: 12px 6px;
+  }
+  .preserved {
+    order: 3;
+    margin-right: auto;
+    font-size: 13px;
+    padding: 3px 10px;
+  }
+  .preserved strong {
+    font-size: 23px;
+  }
+  .picks .heading h2 {
+    flex: 1 0 auto;
+  }
+}
+@media (max-width: 600px) {
+  .picks .heading {
+    row-gap: 10px;
+  }
+  .picks .heading h2 {
+    flex-basis: 45%;
+  }
+}

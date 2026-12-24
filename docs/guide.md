@@ -35,6 +35,12 @@ Set `GOOGLE_CURATOR_EMAIL` in the private `.dev.vars` file to the curator’s pr
 
 After signing in, use **Curator desk** in the navigation or **My collection**. Sign out to end access on that browser. Removing the setting and restarting or redeploying disables Google curator access for all sessions. For everyone else, both the desk and its API return HTTP 404. Signing out clears the desk in other open tabs in the same browser.
 
+## Launch mode
+
+With `launchMode` enabled in `shared/archive.ts`, the homepage shows the total number of published finds. The default **Featured first** sort leads with one daily pick for each platform. Use **Include in curator’s picks** during review to add a find to the rotation. The selection advances at midnight UTC in a stable order by find ID. A platform with a single featured post keeps that pick until the pool grows.
+
+Public totals below five are hidden, including when someone withdraws a vote. Collectors still see **Seconded** on their own votes. Moderation uses exact counts. To end launch mode, set `launchMode` to `false`, rebuild and redeploy. The default sort returns to newest first and positive counts are visible immediately. All votes and curator selections are retained.
+
 ## Curation
 
 - The opening collection has 120 finds, 20 per platform. Three have curator awards. Only votes from signed-in collectors count toward rankings and awards. Each record links to its original. The museum’s own nominations are credited to Museum curators.

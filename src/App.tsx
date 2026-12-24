@@ -27,6 +27,9 @@ import {
 import { FaTwitter } from "react-icons/fa";
 import {
   announcement,
+  defaultFeedOrder,
+  publicSeconds,
+  launchMode,
   boards,
   secondsNeeded,
   type Find,
@@ -213,7 +216,7 @@ function App() {
     platformPaths.find(({ slug }) => slug === params.get("platform")) ??
     platformPaths[0];
   const view = params.get("view") || "pending",
-    sort = params.get("sort") || "new",
+    sort = params.get("sort") || (home ? defaultFeedOrder : "new"),
     q = params.get("q") || "";
   const { items, me, offline } = data;
   const isAdmin = page === "review",
@@ -263,7 +266,7 @@ function App() {
   function chooseFeed(slug: string, order: string) {
     if (slug === activePlatform.slug && order === sort) return;
     const search = new URLSearchParams({ platform: slug });
-    if (order !== "new") search.set("sort", order);
+    if (order !== defaultFeedOrder) search.set("sort", order);
     // Keep the hero in place for a visitor near the top. Deep in a feed,
     // start the next platform at its first post, with the controls in view.
     if ((archive.current?.getBoundingClientRect().top ?? 0) < 0)
@@ -381,7 +384,11 @@ function App() {
   useLayoutEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    set({ items: [], me: null });
+    set((previous) => ({
+      items: [],
+      me: null,
+      launch: home ? previous.launch : undefined,
+    }));
     setPaging(false);
     setPageFailed(false);
     if (home && url.hash === "#archive") archive.current?.scrollIntoView();
@@ -454,6 +461,7 @@ function App() {
     setPageFailed(false);
     const p = filters();
     p.set("offset", String(items.length));
+    if (data.launch) p.set("day", String(data.launch.day));
     try {
       const r = await loadListing(p, request.signal);
       if (request.signal.aborted || window.location.href !== location) return;
@@ -521,7 +529,7 @@ function App() {
     voting(true);
     try {
       const { seconds, voted, me } = await api<{
-        seconds: number;
+        seconds: Find["seconds"];
         voted: number;
         me: Member;
       }>("vote", {
@@ -569,6 +577,7 @@ function App() {
   }
   function second(item: Find) {
     const own = me?.id === item.collector;
+    const count = publicSeconds(item.seconds);
     return (
       <button
         className="second"
@@ -591,13 +600,20 @@ function App() {
       >
         <ArrowBigUp size={19} fill={item.voted ? "currentColor" : "none"} />
         {item.voted ? "Seconded" : "Second"}
-        {item.seconds > 0 && <span>{item.seconds}</span>}
+        {count !== null && count > 0 && <span>{count}</span>}
       </button>
     );
   }
   function card(item: Find) {
+    const daily = home && item.id === data.launch?.dailyId;
     return (
-      <article className="card" key={item.id}>
+      <article className={daily ? "card dailyPick" : "card"} key={item.id}>
+        {launchMode && item.featured > 0 && (
+          <div className="pickLabel">
+            <Pixel kind="Star" size={18} />
+            {daily ? "Today’s curator pick" : "Curator’s pick"}
+          </div>
+        )}
         <InlinePost item={item}>
           <PostMetadata item={item} />
           <button className="post" onClick={() => inspect(item)}>
@@ -793,6 +809,13 @@ function App() {
                 {hall && <Pixel kind="Cup" size={40} />}
                 {sectionTitle}
               </h2>
+              {home && data.launch && (
+                <div className="preserved">
+                  <strong>{data.launch.total.toLocaleString("en-US")}</strong>{" "}
+                  {data.launch.total === 1 ? "discovery" : "discoveries"}{" "}
+                  preserved
+                </div>
+              )}
               {home ? (
                 <div className="feedTools">
                   <div className="sortControl">
@@ -1077,7 +1100,13 @@ function App() {
                 Give a find your second to put it in the running. Once{" "}
                 {secondsNeeded} visitors second a nomination, curators can award
                 it a place in the Hall of Fame. Each Google account gets one
-                second per find, and you can withdraw it.
+                second per find, and you can withdraw it.{" "}
+                {launchMode && (
+                  <>
+                    Vote counts appear once {secondsNeeded} people have seconded
+                    a find. Each platform gets a new curator pick every day.
+                  </>
+                )}
               </p>
               <p>
                 Use the flag on any find to report a broken link, request a

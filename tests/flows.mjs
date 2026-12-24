@@ -114,6 +114,17 @@ try {
     };
     return request("auth/google", body, 200, start.cookie);
   };
+  const spotlight = (await request("finds?board=Twitter&sort=featured")).data;
+  assert.equal(spotlight.launch.total, 9);
+  assert.equal(spotlight.items[0].id, spotlight.launch.dailyId);
+  const yesterday = (
+    await request(
+      "finds?board=Twitter&sort=featured&offset=1&day=" +
+        (spotlight.launch.day - 1),
+    )
+  ).data;
+  assert.notEqual(yesterday.launch.dailyId, spotlight.launch.dailyId);
+  assert.equal(yesterday.items[0].id, spotlight.launch.dailyId);
   await request("review", null, 404);
   await request("review", null, 404, "", true);
   await request("review", { action: "approve", id: "x" }, 404, "", true);
@@ -254,6 +265,12 @@ try {
   await inlineTweet.waitFor();
   assert.equal((await inlineTweet.boundingBox()).height, 365);
   assert.equal(await page.locator(".demoVotes, .second span").count(), 0);
+  await page.getByText("9 discoveries preserved", { exact: true }).waitFor();
+  assert.equal(await page.locator(".dailyPick").count(), 1);
+  assert.equal(
+    await page.locator(".card:first-child .pickLabel").innerText(),
+    "Today’s curator pick",
+  );
   assert.equal(
     "demo_seconds" in (await request("finds?id=candles")).data.items[0],
     false,
@@ -453,6 +470,11 @@ try {
   await page.goto(origin + "/?platform=reddit");
   await page.locator('iframe.ready[title="Reddit post by Test"]').waitFor();
   assert.equal(await page.locator(".inlinePicks .card").count(), 3);
+  await page.getByText("10 discoveries preserved", { exact: true }).waitFor();
+  await page.getByLabel("Sort posts").selectOption("new");
+  await page
+    .locator('.card:first-child iframe.ready[title="Reddit post by Test"]')
+    .waitFor();
   await page.getByLabel("Sort posts").selectOption("featured");
   await page
     .locator('.card:last-child iframe.ready[title="Reddit post by Test"]')
@@ -470,11 +492,11 @@ try {
   assert.equal(
     (await request("vote", { id, on: true }, 200, otherDevice.cookie)).data
       .seconds,
-    1,
+    null,
   );
   await request("auth/logout", {}, 200, otherDevice.cookie);
   await request("vote", { id, on: true }, 401, otherDevice.cookie);
-  assert.equal(vote.data.seconds, 1);
+  assert.equal(vote.data.seconds, null);
   assert.equal(
     (await request("finds?view=seconded", null, 200, vote.cookie)).data.items[0]
       .id,
@@ -487,21 +509,37 @@ try {
   assert.equal((await request("finds?view=seconded")).data.items.length, 0);
   assert.equal(
     (await request("vote", { id, on: true }, 200, vote.cookie)).data.seconds,
-    1,
+    null,
   );
   assert.equal(
     (await request("vote", { id, on: false }, 200, vote.cookie)).data.seconds,
-    0,
+    null,
   );
   const award = { action: "award", trophy: "Cup", award: "Local test award" };
   await review(award, 409);
-  for (let i = 0; i < 5; i++)
-    await request(
-      "vote",
-      { id, on: true },
-      200,
-      (await login("voter-" + i)).cookie,
-    );
+  let lastVoter;
+  for (let i = 1; i <= 5; i++) {
+    lastVoter = (await login("voter-" + i)).cookie;
+    const cast = await request("vote", { id, on: true }, 200, lastVoter);
+    assert.equal(cast.data.seconds, i === 5 ? 5 : null);
+    assert.equal(cast.data.voted, 1);
+    const record = (await request("finds?id=" + id)).data.items[0];
+    assert.equal(record.seconds, i === 5 ? 5 : null);
+    if (i === 4) await review(award, 409);
+  }
+  await page.goto(origin + "/find/" + id);
+  await page.getByRole("button", { name: "Second 5", exact: true }).waitFor();
+  assert.equal(
+    (await request("vote", { id, on: false }, 200, lastVoter)).data.seconds,
+    null,
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Second", exact: true }).waitFor();
+  await review(award, 409);
+  assert.equal(
+    (await request("vote", { id, on: true }, 200, lastVoter)).data.seconds,
+    5,
+  );
   await review(award);
   await page.goto(origin + "/profile");
   await click("Sign out");
@@ -603,8 +641,8 @@ try {
   await page.reload();
   await page.locator(".second[aria-pressed=true]").waitFor();
   assert.equal(
-    await page.locator(".second[aria-pressed=true] span").innerText(),
-    "1",
+    await page.locator(".second[aria-pressed=true] span").count(),
+    0,
   );
   await page.goto(origin + "/profile");
   await page.getByRole("link", { name: "Seconded", exact: true }).click();
@@ -625,9 +663,16 @@ try {
       .getByRole("button", { name, exact: true })
       .click();
   await platformTab("Reddit");
+  await page
+    .getByRole("button", { name: "Details for u/NotKnowPotato", exact: true })
+    .scrollIntoViewIfNeeded();
   await page.getByText("u/NotKnowPotato", { exact: true }).waitFor();
   await page.locator(".inlinePicks .second[aria-pressed=true]").waitFor();
   await platformTab("Twitter");
+  // The rotating lead card can put this embed below the lazy loading boundary.
+  await page
+    .getByRole("button", { name: "Details for @dril", exact: true })
+    .scrollIntoViewIfNeeded();
   await inlineTweet.waitFor();
   await page.getByLabel("Sort posts").selectOption("old");
   await page.waitForURL("**/?platform=twitter&sort=old");
@@ -645,6 +690,9 @@ try {
     .waitFor();
   await platformTab("YouTube");
   await page.locator('iframe.ready[title="YouTube post by jawed"]').waitFor();
+  await page
+    .getByRole("button", { name: "Details for Chris Bixby", exact: true })
+    .scrollIntoViewIfNeeded();
   await secondVideo.waitFor();
   await platformTab("Stack Exchange");
   await page.locator(".inlinePicks .sourcePost").getByText("bobince").waitFor();
@@ -752,6 +800,8 @@ try {
   );
   await page.goto(origin);
   await page.getByText(/Live archive paused/).waitFor();
+  await page.getByText("120 discoveries preserved", { exact: true }).waitFor();
+  assert.equal(await page.locator(".card:first-child.dailyPick").count(), 1);
   await checkPlatform("Twitter", 20);
   await checkPlatform("Instagram", 20);
   assert(await page.locator(".second").first().isDisabled());

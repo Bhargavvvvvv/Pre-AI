@@ -10,6 +10,23 @@ export type Board = (typeof boards)[number];
 export const cutoff = "2022-11-30T19:38:38.421Z";
 export const announcement = "https://x.com/sama/status/1598038815599661056";
 export const secondsNeeded = 5;
+export const launchMode = true;
+export const defaultFeedOrder = launchMode ? "featured" : "new";
+export type LaunchSummary = {
+  total: number;
+  dailyId: string | null;
+  day: number;
+};
+
+export function publicSeconds(value: number | null) {
+  return value !== null && (!launchMode || value >= secondsNeeded)
+    ? value
+    : null;
+}
+
+export function utcDay(now = Date.now()) {
+  return Math.floor(now / 86_400_000);
+}
 export const themes = [
   "Candle",
   "Potato",
@@ -29,7 +46,7 @@ export interface Find {
   name: string;
   published: string | null;
   status: "pending" | "published" | "rejected" | "removed";
-  seconds: number;
+  seconds: number | null;
   source_license: "2.5" | "3.0" | "4.0" | null;
   voted: number;
   award: string | null;

@@ -1,9 +1,17 @@
-import { sourceKey, type Find } from "../shared/archive";
+import {
+  sourceKey,
+  launchMode,
+  publicSeconds,
+  utcDay,
+  type LaunchSummary,
+  type Find,
+} from "../shared/archive";
 export type Member = { id: string; name: string; curator?: true };
 export type Listing = {
   items: Find[];
   me: Member | null;
   more?: boolean;
+  launch?: LaunchSummary;
   offline?: boolean;
 };
 export class ApiError extends Error {
@@ -87,7 +95,30 @@ export async function list(
     );
     if (params.get("sort") === "old")
       items.sort((a, b) => a.published!.localeCompare(b.published!));
-    return { items, me: null, offline: true };
+    let launch: LaunchSummary | undefined;
+    if (launchMode && params.has("board")) {
+      const day = utcDay();
+      const picks = items
+        .filter((i) => i.featured > 0)
+        .map((i) => i.id)
+        .sort();
+      const dailyId = picks.length ? picks[day % picks.length] : null;
+      launch = { day, dailyId, total: opening.length };
+      if (dailyId && params.get("sort") === "featured") {
+        items.sort(
+          (a, b) => Number(b.id === dailyId) - Number(a.id === dailyId),
+        );
+      }
+    }
+    return {
+      items: items.map((item) => ({
+        ...item,
+        seconds: publicSeconds(item.seconds),
+      })),
+      launch,
+      me: null,
+      offline: true,
+    };
   }
 }
 export const dateLabel = (date: string | null) =>

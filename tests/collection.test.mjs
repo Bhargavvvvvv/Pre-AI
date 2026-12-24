@@ -6,6 +6,8 @@ import {
   boards,
   parseSource,
   secondsNeeded,
+  publicSeconds,
+  utcDay,
   checkDate,
 } from "../shared/archive.ts";
 
@@ -88,5 +90,25 @@ test("Demo votes never create collectors, community votes, or Hall candidates", 
       db.prepare("UPDATE finds SET collector='test-1' WHERE id=?").run(row.id),
     /CHECK/,
   );
+  db.close();
+});
+
+test("Launch mode rotates every platform at midnight UTC and hides small counts", () => {
+  const db = collection();
+  for (const n of [null, 0, 1, 2, 3, 4]) assert.equal(publicSeconds(n), null);
+  for (const n of [5, 6, 104]) assert.equal(publicSeconds(n), n);
+  const day = utcDay(Date.parse("2026-01-01T00:00:00Z"));
+  assert.equal(utcDay(Date.parse("2025-12-31T23:59:59.999Z")), day - 1);
+  for (const platform of boards) {
+    const choices = db
+      .prepare(
+        "SELECT id FROM finds WHERE status='published' AND platform=? AND featured>0 ORDER BY id",
+      )
+      .all(platform);
+    assert(choices.length >= 2);
+    const pick = (d) => choices[d % choices.length].id;
+    assert.notEqual(pick(day), pick(day - 1));
+    assert.equal(pick(day), pick(day + choices.length));
+  }
   db.close();
 });
