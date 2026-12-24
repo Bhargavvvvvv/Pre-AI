@@ -1097,12 +1097,18 @@ dialog .toast {
   display: flex;
   align-items: center;
 }
-.sortControl > svg {
+.sortIcon {
   display: none;
 }
+.sortChevron {
+  position: absolute;
+  right: 10px;
+  pointer-events: none;
+}
 .sortControl .order {
+  appearance: none;
   min-height: 39px;
-  padding: 7px 10px;
+  padding: 7px 34px 7px 12px;
   font-size: 14px;
   background: #fffdf6;
   border: var(--line);
@@ -1219,8 +1225,11 @@ dialog .toast {
     border-radius: 8px;
     background: #fffdf6;
   }
-  .sortControl > svg {
+  .sortIcon {
     display: block;
+  }
+  .sortChevron {
+    display: none;
   }
   .sortControl .order {
     position: absolute;

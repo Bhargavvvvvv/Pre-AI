@@ -22,6 +22,7 @@ import {
   Flag,
   BadgeCheck,
   ArrowLeft,
+  ChevronDown,
   ChevronRight,
 } from "lucide-react";
 import { FaTwitter } from "react-icons/fa";
@@ -819,7 +820,11 @@ function App() {
               {home ? (
                 <div className="feedTools">
                   <div className="sortControl">
-                    <ArrowDownWideNarrow size={18} aria-hidden="true" />
+                    <ArrowDownWideNarrow
+                      className="sortIcon"
+                      size={18}
+                      aria-hidden="true"
+                    />
                     <select
                       className="order"
                       aria-label="Sort posts"
@@ -833,6 +838,12 @@ function App() {
                       <option value="top">Most seconded</option>
                       <option value="old">Oldest posts</option>
                     </select>
+                    <ChevronDown
+                      className="sortChevron"
+                      size={16}
+                      strokeWidth={2.5}
+                      aria-hidden="true"
+                    />
                   </div>
                   <button
                     className="btn shuffle"
