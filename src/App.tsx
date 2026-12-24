@@ -28,13 +28,18 @@ import {
 import { FaTwitter } from "react-icons/fa";
 import {
   announcement,
-  defaultFeedOrder,
   publicSeconds,
   launchMode,
-  boards,
   secondsNeeded,
   type Find,
 } from "../shared/archive";
+import {
+  currentLocation,
+  navigate,
+  platformPaths,
+  reviewPath,
+  reviewViews,
+} from "./navigation";
 import { Pixel, Platform, Trophy } from "./Art";
 import {
   api,
@@ -63,32 +68,6 @@ type Modal =
   | "announcement"
   | "find";
 const title = "Museum of Unsupervised Human Brains";
-const platformPaths = boards.map((name) => {
-  const slug = name.toLowerCase().replace(" ", "-");
-  return { name, slug, path: "/?platform=" + slug + "#archive" };
-});
-// Preserve links shared before platform feeds moved to the homepage.
-function currentLocation() {
-  const url = new URL(window.location.href);
-  const [, page, slug] = url.pathname.split("/");
-  if (page === "boards") {
-    url.pathname = "/";
-    if (platformPaths.some((p) => p.slug === slug))
-      url.searchParams.set("platform", slug);
-    url.hash = "archive";
-    history.replaceState(null, "", url);
-  }
-  if (
-    url.pathname === "/" &&
-    url.searchParams.has("platform") &&
-    !platformPaths.some((p) => p.slug === url.searchParams.get("platform"))
-  ) {
-    url.searchParams.delete("platform");
-    history.replaceState(null, "", url);
-  }
-  return url.href;
-}
-
 function BackToTop() {
   const [visible, show] = useState(false);
   useEffect(() => {
@@ -217,16 +196,9 @@ function App() {
     [epoch, refresh] = useState(0),
     [busy, voting] = useState(false),
     [toast, tell] = useState("");
-  const url = new URL(location),
-    [page = "", id = ""] = url.pathname.slice(1).split("/"),
-    home = page === "",
-    params = url.searchParams;
-  const activePlatform =
-    platformPaths.find(({ slug }) => slug === params.get("platform")) ??
-    platformPaths[0];
-  const view = params.get("view") || "pending",
-    sort = params.get("sort") || (home ? defaultFeedOrder : "new"),
-    q = params.get("q") || "";
+  const { page, id, activePlatform, view, sort, q } = location;
+  const home = page === "";
+  const activeRoute = useRef(location);
   const { items, me, offline } = data;
   const isAdmin = page === "review",
     hall = page === "hall-of-fame",
@@ -265,23 +237,24 @@ function App() {
     show(undefined);
     setMenu("");
   }
-  function go(path: string) {
-    history.pushState(null, "", path);
+  function go(path: string, query = "") {
+    const next = navigate(path, query ? { q: query } : {});
     close();
-    locate(window.location.href);
-    if (!path.endsWith("#archive")) window.scrollTo(0, 0);
-    if (window.location.href === location) reload();
+    const jump = !next.page && next.path !== "/";
+    locate({ ...next, jump });
+    if (!jump) window.scrollTo(0, 0);
   }
   function chooseFeed(slug: string, order: string) {
     if (slug === activePlatform.slug && order === sort) return;
-    const search = new URLSearchParams({ platform: slug });
-    if (order !== defaultFeedOrder) search.set("sort", order);
     // Keep the hero in place for a visitor near the top. Deep in a feed,
     // start the next platform at its first post, with the controls in view.
     if ((archive.current?.getBoundingClientRect().top ?? 0) < 0)
       archive.current?.scrollIntoView();
-    history.pushState(null, "", "/?" + search);
-    locate(window.location.href);
+    locate(
+      navigate(slug === activePlatform.slug ? location.path : "/" + slug, {
+        sort: order,
+      }),
+    );
   }
   function popup(value: Modal) {
     setMenu("");
@@ -311,7 +284,7 @@ function App() {
       pick(undefined);
       if (isAdmin) {
         history.replaceState(null, "", "/");
-        locate(window.location.href);
+        locate(currentLocation());
       }
       done();
       tell("Signed out.");
@@ -391,6 +364,10 @@ function App() {
         : (detail ? items[0]?.creator || "Find" : sectionTitle) + " · MUHB";
   }, [home, detail, sectionTitle, items]);
   useLayoutEffect(() => {
+    activeRoute.current = location;
+    if (location.jump) archive.current?.scrollIntoView();
+  }, [location]);
+  useLayoutEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     set((previous) => ({
@@ -400,7 +377,6 @@ function App() {
     }));
     setPaging(false);
     setPageFailed(false);
-    if (home && url.hash === "#archive") archive.current?.scrollIntoView();
     fail("");
     load(true);
     loadListing(filters(), signal)
@@ -473,7 +449,7 @@ function App() {
     if (data.launch) p.set("day", String(data.launch.day));
     try {
       const r = await loadListing(p, request.signal);
-      if (request.signal.aborted || window.location.href !== location) return;
+      if (request.signal.aborted || activeRoute.current !== location) return;
       set((current) => {
         const seen = new Set(current.items.map((i) => i.id));
         const added = r.items.filter((i) => !seen.has(i.id));
@@ -545,7 +521,7 @@ function App() {
         id: item.id,
         on: !item.voted,
       });
-      if (window.location.href !== location) return;
+      if (activeRoute.current !== location) return;
       const updated = { ...item, seconds, voted };
       set((d) => ({
         ...d,
@@ -804,8 +780,8 @@ function App() {
             link(
               items[0]
                 ? platformPaths.find((p) => p.name === items[0].platform)
-                    ?.path || "/#archive"
-                : "/#archive",
+                    ?.path || platformPaths[0].path
+                : platformPaths[0].path,
               <>
                 <ArrowLeft size={17} /> {items[0]?.platform || "The archive"}
               </>,
@@ -899,7 +875,7 @@ function App() {
                 {me.curator && link("/review", "Curator desk")}
                 {link("/profile", "Nominations", !seconded ? "chosen" : "")}
                 {link(
-                  "/profile?view=seconded",
+                  "/profile/seconded",
                   "Seconded",
                   seconded ? "chosen" : "",
                 )}
@@ -915,10 +891,10 @@ function App() {
           )}
           {canReview && (
             <div className="tabs">
-              {["pending", "verify", "reports", "eligible"].map((v) => (
+              {reviewViews.map((v) => (
                 <span key={v}>
                   {link(
-                    "/review?view=" + v,
+                    reviewPath(v),
                     v === "eligible"
                       ? "Hall candidates"
                       : v === "pending"
@@ -981,7 +957,7 @@ function App() {
               </h3>
               {!isAdmin &&
                 (detail || seconded ? (
-                  link("/#archive", "Explore the archive", "btn")
+                  link(platformPaths[0].path, "Explore the archive", "btn")
                 ) : page === "search" && q ? (
                   <div className="line emptySearch">
                     {link("/search", "Clear search", "btn")}
@@ -1132,7 +1108,10 @@ function App() {
                 correction or ask for removal. Previews connect to the original
                 platform as you scroll.
               </p>
-              <button className="btn pink" onClick={() => go("/#archive")}>
+              <button
+                className="btn pink"
+                onClick={() => go(platformPaths[0].path)}
+              >
                 Explore the archive <ChevronRight size={18} />
               </button>
             </div>

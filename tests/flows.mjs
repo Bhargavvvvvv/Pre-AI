@@ -525,6 +525,7 @@ try {
   for (const key of ["screening", "check_note", "evidence", "check_started"])
     assert.equal(key in published, false);
   await page.goto(origin + "/?platform=instagram");
+  await page.waitForURL(origin + "/instagram");
   await page.locator('iframe.ready[title="Instagram post by Test"]').waitFor();
   assert.equal(await page.locator(".inlinePicks .card").count(), 2);
   await page.getByText("7 discoveries preserved", { exact: true }).waitFor();
@@ -726,6 +727,7 @@ try {
   await click("Search");
   await field("q", "world_record_egg");
   await page.locator("dialog input").press("Enter");
+  await page.waitForURL(origin + "/search");
   await page
     .locator('iframe.ready[title="Instagram post by @world_record_egg"]')
     .waitFor();
@@ -741,6 +743,7 @@ try {
   );
   await page.goto(origin + "/profile");
   await page.getByRole("link", { name: "Seconded", exact: true }).click();
+  await page.waitForURL(origin + "/profile/seconded");
   await page.locator(".inlinePicks .second[aria-pressed=true]").waitFor();
   await page
     .locator('iframe.ready[title="Instagram post by @world_record_egg"]')
@@ -748,6 +751,16 @@ try {
   await page.locator(".second").click();
   await page.getByText("You haven’t seconded any finds yet.").waitFor();
   await page.goto(origin + "/search?q=2019");
+  await page.waitForURL(origin + "/search");
+  const search = page.locator("main input[name=q]");
+  assert.equal(await search.inputValue(), "2019");
+  await search.fill("world_record_egg");
+  await search.press("Enter");
+  await page.locator('main input[value="world_record_egg"]').waitFor();
+  assert.equal(page.url(), origin + "/search");
+  await page.goBack();
+  await page.locator('main input[value="2019"]').waitFor();
+  assert.equal(page.url(), origin + "/search");
   await page
     .locator('iframe.ready[title="Instagram post by @world_record_egg"]')
     .waitFor();
@@ -762,6 +775,7 @@ try {
       .getByRole("button", { name, exact: true })
       .click();
   await platformTab("Instagram");
+  assert.equal(page.url(), origin + "/instagram");
   await page
     .getByRole("button", { name: "Details for @world_record_egg", exact: true })
     .scrollIntoViewIfNeeded();
@@ -770,13 +784,21 @@ try {
     .waitFor();
   await page.locator(".inlinePicks .second[aria-pressed=true]").waitFor();
   await platformTab("Twitter");
+  assert.equal(page.url(), origin + "/twitter");
   // The rotating lead card can put this embed below the lazy loading boundary.
   await page
     .getByRole("button", { name: "Details for @dril", exact: true })
     .scrollIntoViewIfNeeded();
   await inlineTweet.waitFor();
   await page.getByLabel("Sort posts").selectOption("old");
-  await page.waitForURL("**/?platform=twitter&sort=old");
+  assert.equal(page.url(), origin + "/twitter");
+  await page.goBack();
+  await page
+    .locator('select.order:has(option[value="featured"]:checked)')
+    .waitFor();
+  await page.goForward();
+  await page.locator('select.order:has(option[value="old"]:checked)').waitFor();
+  assert.equal(page.url(), origin + "/twitter");
   await page
     .locator(
       '.card:first-child iframe.ready[title="Twitter post by @Horse_ebooks"]',
@@ -796,10 +818,13 @@ try {
     .scrollIntoViewIfNeeded();
   await secondVideo.waitFor();
   await platformTab("Stack Exchange");
+  assert.equal(page.url(), origin + "/stack-exchange");
   await page.locator(".inlinePicks .sourcePost").getByText("bobince").waitFor();
   assert.equal(await page.getByLabel("Sort posts").inputValue(), "old");
   await page.goto(origin + "/boards/youtube?sort=old");
-  await page.waitForURL("**/?sort=old&platform=youtube#archive");
+  await page.waitForURL(origin + "/youtube");
+  await page.reload();
+  assert.equal(await page.getByLabel("Sort posts").inputValue(), "old");
   await page
     .locator(".inlinePicks .card:first-child")
     .getByRole("button", { name: "Details for jawed" })
@@ -965,6 +990,7 @@ try {
   assert.equal(unresolved.status, "pending");
   await waitForScreening(unresolved.id);
   const direct = await desk.goto(origin + "/review?view=verify");
+  await desk.waitForURL(origin + "/review/verify");
   assert.equal(direct.status(), 200);
   assert.match(direct.headers()["cache-control"], /no-store/);
   const flaggedCard = desk

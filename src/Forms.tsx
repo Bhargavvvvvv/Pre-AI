@@ -55,7 +55,7 @@ export function SearchForm({
   go,
   initial = "",
 }: {
-  go: (path: string) => void;
+  go: (path: string, query?: string) => void;
   initial?: string;
 }) {
   return (
@@ -64,7 +64,7 @@ export function SearchForm({
       onSubmit={(e) => {
         e.preventDefault();
         const q = String(new FormData(e.currentTarget).get("q")).trim();
-        go("/search?q=" + encodeURIComponent(q));
+        go("/search", q);
       }}
     >
       <input
