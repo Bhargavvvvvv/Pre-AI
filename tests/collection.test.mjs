@@ -112,3 +112,20 @@ test("Launch mode rotates every platform at midnight UTC and hides small counts"
   }
   db.close();
 });
+
+test("Published totals follow imports, status changes, removals and deletes", () => {
+  const db = collection();
+  const total = () => db.prepare("SELECT total FROM archive_total").get().total;
+  assert.equal(total(), 120);
+  db.exec("UPDATE finds SET status='removed' WHERE id='candles'");
+  assert.equal(total(), 119);
+  db.exec("UPDATE finds SET status='published' WHERE id='candles'");
+  db.exec("UPDATE finds SET status='published' WHERE id='candles'");
+  assert.equal(total(), 120);
+  db.exec("CREATE TEMP TABLE saved AS SELECT * FROM finds WHERE id='candles'");
+  db.exec("DELETE FROM finds WHERE id='candles'");
+  assert.equal(total(), 119);
+  db.exec("INSERT INTO finds SELECT * FROM saved");
+  assert.equal(total(), 120);
+  db.close();
+});

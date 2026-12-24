@@ -20,27 +20,46 @@ export function InlinePost({
   const view = presentationFor(item);
   const box = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
+  const [reserved, reserve] = useState<number>();
   useEffect(() => {
-    if (!window.IntersectionObserver) {
+    const node = box.current!;
+    if (!window.IntersectionObserver || view.kind === "excerpt") {
       setNear(true);
       return;
     }
+    // Leave room for short reversals and keep already-rendered text fallbacks.
+    // Free distant player processes, timers and message listeners together.
+    let timer: number | undefined;
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
+          window.clearTimeout(timer);
           setNear(true);
-          observer.disconnect();
+        } else if (view.kind === "frame") {
+          timer = window.setTimeout(() => {
+            const frame = node.querySelector("iframe");
+            if (!frame || node.contains(document.fullscreenElement)) return;
+            // Both the player and its placeholder have their own bottom margin.
+            reserve(frame.getBoundingClientRect().height);
+            setNear(false);
+          }, 1000);
         }
       },
-      { rootMargin: "400px 0px" },
+      { rootMargin: "600px 0px" },
     );
-    observer.observe(box.current!);
-    return () => observer.disconnect();
-  }, []);
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [view.kind, item.url]);
   if (view.kind === "excerpt") return <div ref={box}>{children}</div>;
   const loading = (
     <div
       className="postLoading"
+      style={
+        reserved ? { height: reserved, minHeight: 0, width: "100%" } : undefined
+      }
       data-platform={item.platform}
       role="status"
       aria-label={"Loading " + item.platform + " post"}

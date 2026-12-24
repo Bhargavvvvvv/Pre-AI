@@ -1,12 +1,16 @@
+import {
+  columns,
+  tables,
+  publicFeed,
+  personalize,
+  refreshFeeds,
+} from "../../server/feed";
 import { screen } from "../../server/screening";
 import { linkMetadata } from "../../server/metadata";
 import {
   boards,
   checkDate,
-  launchMode,
   publicSeconds,
-  utcDay,
-  type LaunchSummary,
   parseSource,
   sourceKey,
   secondsNeeded,
@@ -40,9 +44,9 @@ function checked<T>(fn: () => T) {
     throw new Problem((e as Error).message);
   }
 }
-const fields = `f.id, f.url, f.platform, f.creator, f.title, f.collector, f.published, f.status, f.featured, f.protected_music, f.seconds, f.source_license, f.award, f.trophy, c.name,
- EXISTS(SELECT 1 FROM seconds WHERE find=f.id AND collector=?) AS voted`;
-const tables = " FROM finds f JOIN collectors c ON c.id=f.collector ";
+const fields =
+  columns +
+  ", EXISTS(SELECT 1 FROM seconds WHERE find=f.id AND collector=?) AS voted";
 export const onRequest: PagesFunction<Env> = async ({
   request: req,
   env,
@@ -68,6 +72,13 @@ export const onRequest: PagesFunction<Env> = async ({
     if (req.method === "GET") {
       if (route === "session") return send({ me });
       if (route === "finds" || admin) {
+        if (!admin) {
+          const feed = await publicFeed(db, url, waitUntil);
+          if (feed) {
+            headers.set("X-Feed-Cache", feed.status);
+            return send({ ...(await personalize(db, feed.value, user)), me });
+          }
+        }
         let conditions = ["f.status='published'"],
           order = "f.created DESC,f.featured DESC,f.id",
           args: string[] = [];
@@ -139,39 +150,6 @@ export const onRequest: PagesFunction<Env> = async ({
           100000,
           Math.max(0, Number(p.get("offset")) | 0),
         );
-        let launch: LaunchSummary | undefined;
-        if (
-          launchMode &&
-          !admin &&
-          board &&
-          !view &&
-          !collector &&
-          !id &&
-          !q &&
-          boards.some((b) => b === board)
-        ) {
-          // Carry the UTC day across pages so an infinite scroll spanning midnight
-          // keeps the same lead item. Only published finds contribute to the total.
-          const today = utcDay();
-          const day =
-            offset && Number(p.get("day")) === today - 1 ? today - 1 : today;
-          const summary = await query(
-            `SELECT (SELECT count(*) FROM finds WHERE status='published') AS total,
-               (SELECT id FROM finds WHERE platform=? AND status='published' AND featured>0
-                ORDER BY id LIMIT 1 OFFSET (? % MAX(1, (SELECT count(*) FROM finds
-                  WHERE platform=? AND status='published' AND featured>0)))) AS dailyId`,
-            board,
-            day,
-            board,
-          ).first<{ total: number; dailyId: string | null }>();
-          if (summary) {
-            launch = { ...summary, day };
-            if (launch.dailyId && p.get("sort") === "featured") {
-              order = "(f.id=?) DESC," + order;
-              args.push(launch.dailyId);
-            }
-          }
-        }
         const { results } = await query(
           "SELECT " +
             fields +
@@ -219,7 +197,6 @@ export const onRequest: PagesFunction<Env> = async ({
             .map((item) =>
               admin ? item : { ...item, seconds: publicSeconds(item.seconds) },
             ),
-          launch,
           more: results.length > 12,
           me,
         });
@@ -266,7 +243,9 @@ export const onRequest: PagesFunction<Env> = async ({
           ":" +
           window +
           ":" +
-          req.headers.get("CF-Connecting-IP") +
+          (auth
+            ? "network:" + req.headers.get("CF-Connecting-IP")
+            : "collector:" + me!.id) +
           ":" +
           route,
       );
@@ -518,6 +497,8 @@ export const onRequest: PagesFunction<Env> = async ({
         "Check eligibility, award uniqueness and current review status.",
         409,
       );
+      if (["approve", "correct", "remove", "award"].includes(action))
+        await refreshFeeds(url.origin);
       return send({ ok: true });
     }
     throw new Problem("Page not found.", 404);

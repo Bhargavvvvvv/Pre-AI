@@ -96,6 +96,8 @@ try {
     );
     return {
       data,
+      cache: response.headers.get("X-Feed-Cache"),
+      policy: response.headers.get("Cache-Control"),
       cookie:
         response.headers
           .getSetCookie()
@@ -487,6 +489,33 @@ try {
     .waitFor();
   await request("vote", { id, on: true }, 400, cookie);
   const vote = await request("vote", { id, on: true }, 200, authenticated);
+  // Prime a new cache key with a signed-in voter. Both a different
+  // account and a guest must get their own state on the same cached page.
+  const endpoint = "finds?board=Reddit&sort=top";
+  const memberFeed = await request(endpoint, null, 200, authenticated);
+  assert.equal(memberFeed.data.items[0].id, id);
+  assert.equal(memberFeed.data.items[0].voted, 1);
+  assert.equal(memberFeed.data.me.id, apiAccount.data.me.id);
+  assert.equal(memberFeed.policy, "private, no-store");
+  await delay(2150); // outlive the short in-process copy
+  const guestFeed = await request(endpoint);
+  assert.equal(guestFeed.cache, "HIT");
+  assert.equal(guestFeed.data.me, null);
+  assert(
+    guestFeed.data.items.every(
+      (row) => !row.voted && row.seconds === null && !row.evidence,
+    ),
+  );
+  const ownerFeed = await request(endpoint, null, 200, ownerSession);
+  assert.equal(ownerFeed.data.me.curator, true);
+  assert.equal(ownerFeed.data.items[0].voted, 0);
+  assert.equal((await request(endpoint)).data.me, null);
+  assert.equal(
+    (await request("finds?view=mine&board=Reddit", null, 200, authenticated))
+      .cache,
+    null,
+  );
+  assert.equal((await request("review", null, 200, ownerSession)).cache, null);
   const otherDevice = await login("api-collector");
   assert.notEqual(otherDevice.cookie, authenticated);
   assert.equal(
@@ -623,6 +652,7 @@ try {
   await request("report", { id, detail: "Broken link" }, 200, authenticated);
   await review({ action: "remove", reason: "Local test" });
   assert.equal((await request("finds?id=" + id)).data.items.length, 0);
+  assert(!(await request(endpoint)).data.items.some((row) => row.id === id));
   await desk.goto(origin + "/review");
   await desk.getByText("Queue clear").waitFor();
   await page.goto(origin + "/profile");
@@ -735,6 +765,29 @@ try {
   await page.locator('iframe.ready[title="TikTok post by @example"]').waitFor();
   await page.locator(".sourcePost").getByText("A preserved comment").waitFor();
   assert.equal(await page.locator(".card iframe").count(), 1);
+  await page.unroute("**/api/finds**");
+  // Remount distant frames with the measured card height reserved.
+  const tweet = (await request("finds?id=candles")).data.items[0];
+  await page.route("**/api/finds**", (route) =>
+    route.fulfill({
+      json: {
+        items: Array.from({ length: 15 }, (_, i) => ({
+          ...tweet,
+          id: "post-" + i,
+        })),
+        me: null,
+      },
+    }),
+  );
+  await page.goto(origin + "/?platform=twitter#archive");
+  const topFrame = page.locator(".inlinePicks .card").first();
+  await topFrame.locator("iframe.ready").waitFor();
+  const beforeHeight = (await topFrame.boundingBox()).height;
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await topFrame.locator("iframe").waitFor({ state: "detached" });
+  assert.equal((await topFrame.boundingBox()).height, beforeHeight);
+  await topFrame.scrollIntoViewIfNeeded();
+  await topFrame.locator("iframe.ready").waitFor();
   await page.unroute("**/api/finds**");
   // Exercise several pages without seeding fake entries into the real archive.
   const offsets = [];
@@ -903,6 +956,13 @@ try {
     .data.items[0];
   assert.equal(rejected.status, "rejected");
   assert(rejected.reason);
+  // Two collectors on the same connection have independent hourly limits.
+  // Repeat withdrawals in the disposable D1 fixture so no votes accumulate.
+  const limited = (await login("rate-limit-collector")).cookie;
+  const withdrawal = { id: "candles", on: false };
+  for (let n = 0; n < 120; n++) await request("vote", withdrawal, 200, limited);
+  await request("vote", withdrawal, 429, limited);
+  await request("vote", withdrawal, 200, authenticated);
   assert.deepEqual(errors, []);
   console.log("Passed isolated D1 and Chromium flows");
 } finally {
