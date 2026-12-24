@@ -90,7 +90,7 @@ test("Embeds are derived from supported links, without a curator opt-in", () => 
   );
   const opening = JSON.parse(readFileSync("public/opening.json"));
   const views = opening.map(presentationFor);
-  assert.equal(views.filter((v) => v.kind === "frame").length, 67);
+  assert.equal(views.filter((v) => v.kind === "frame").length, 75);
   assert.equal(views.filter((v) => v.kind === "stack").length, 20);
 });
 test("Build Stack Exchange embeds for answers, questions and comments", () => {

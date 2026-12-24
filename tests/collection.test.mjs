@@ -26,12 +26,12 @@ test("The snapshot matches every published opening find", () => {
     .prepare("SELECT * FROM finds WHERE status='published'")
     .all();
   const json = JSON.parse(readFileSync("public/opening.json", "utf8"));
-  assert.equal(json.length, 87);
+  assert.equal(json.length, 95);
   assert.equal(records.length, json.length);
   for (const platform of boards)
     assert.equal(
       records.filter((i) => i.platform === platform).length,
-      { Twitter: 12, Instagram: 35, YouTube: 20, "Stack Exchange": 20 }[
+      { Twitter: 20, Instagram: 35, YouTube: 20, "Stack Exchange": 20 }[
         platform
       ],
     );
@@ -122,17 +122,17 @@ test("Launch mode rotates every platform at midnight UTC and hides small counts"
 test("Published totals follow imports, status changes, removals and deletes", () => {
   const db = collection();
   const total = () => db.prepare("SELECT total FROM archive_total").get().total;
-  assert.equal(total(), 87);
+  assert.equal(total(), 95);
   db.exec("UPDATE finds SET status='removed' WHERE id='candles'");
-  assert.equal(total(), 86);
+  assert.equal(total(), 94);
   db.exec("UPDATE finds SET status='published' WHERE id='candles'");
   db.exec("UPDATE finds SET status='published' WHERE id='candles'");
-  assert.equal(total(), 87);
+  assert.equal(total(), 95);
   db.exec("CREATE TEMP TABLE saved AS SELECT * FROM finds WHERE id='candles'");
   db.exec("DELETE FROM finds WHERE id='candles'");
-  assert.equal(total(), 86);
+  assert.equal(total(), 94);
   db.exec("INSERT INTO finds SELECT * FROM saved");
-  assert.equal(total(), 87);
+  assert.equal(total(), 95);
   db.close();
 });
 
@@ -197,7 +197,7 @@ test("Instagram rotates the pop culture picks and egg while keeping the oddities
   db.close();
 });
 
-test("Twitter keeps its two founding finds and the latest ten selections", () => {
+test("Twitter keeps its two founding finds and the previous ten selections", () => {
   const db = collection();
   const rows = db
     .prepare(
@@ -213,7 +213,7 @@ test("Twitter keeps its two founding finds and the latest ten selections", () =>
   );
   assert.deepEqual(
     rows
-      .filter((row) => row.id.startsWith("collection-"))
+      .filter((row) => row.id.startsWith("collection-tw-new-"))
       .map((row) => row.source)
       .sort(),
     [
@@ -228,6 +228,41 @@ test("Twitter keeps its two founding finds and the latest ten selections", () =>
       "x:134787490526658561",
       "x:1082422165696335873",
     ].sort(),
+  );
+  db.close();
+});
+
+test("Every platform features its pop culture picks with source credit and zero initial votes", () => {
+  const db = collection();
+  for (const [platform, expected] of Object.entries({
+    Twitter: 8,
+    Instagram: 15,
+    YouTube: 8,
+    "Stack Exchange": 12,
+  })) {
+    const picks = db
+      .prepare(
+        "SELECT * FROM finds WHERE platform=? AND status='published' AND id LIKE 'collection-__-pop-%'",
+      )
+      .all(platform);
+    assert.equal(picks.length, expected, platform);
+    for (const row of picks) {
+      assert.equal(row.collector, "museum");
+      assert.equal(row.demo_seconds, 0);
+      assert.equal(row.note, "");
+      assert(row.featured > 0);
+      assert(row.evidence && row.creator);
+    }
+  }
+  assert.equal(
+    db.prepare("SELECT status FROM finds WHERE source='yt:juEd6Yh8Sjg'").get()
+      .status,
+    "removed",
+  );
+  assert.equal(
+    db.prepare("SELECT status FROM finds WHERE source='yt:KxlPGPupdd8'").get()
+      .status,
+    "published",
   );
   db.close();
 });
