@@ -17,5 +17,14 @@ const items = db
       ORDER BY f.featured DESC,f.id`,
   )
   .all();
-writeFileSync("public/opening.json", JSON.stringify(items));
 db.close();
+const output = "public/opening.json";
+const snapshot = JSON.stringify(items);
+if (process.argv.includes("--check")) {
+  if (readFileSync(output, "utf8").trimEnd() !== snapshot)
+    throw new Error(
+      "The public snapshot differs from the curated migrations. Review the changes and regenerate with node scripts/snapshot.mjs.",
+    );
+} else {
+  writeFileSync(output, snapshot);
+}

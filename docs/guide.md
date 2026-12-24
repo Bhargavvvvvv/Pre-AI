@@ -16,6 +16,8 @@ npm run dev
 
 Open [the museum](http://localhost:8788) and sign in with Google. The [curator desk](http://localhost:8788/review) is visible only to the configured curator. The existing `ADMIN_KEY` variable is used only to hash rate-limit identifiers. It cannot grant access.
 
+If `ADMIN_KEY` is missing or blank, sign-in, submissions, profile edits, voting and reporting return HTTP 503. Browsing and sign-out still work. Restore the environment's secret before reopening these actions.
+
 `npm run dev` applies pending local migrations, builds the browser bundle and serves it with Wrangler. The local database persists under `.wrangler/state`. Run `npm run build` after frontend edits and refresh the browser. The Pages server watches the Functions directory. Serve only `dist` as public assets.
 
 ## Google sign-in
@@ -52,6 +54,7 @@ Each metadata response is limited to 256 KiB for JSON or 2 MiB for HTML. If a re
 - Visitors submit only the original permalink. The server ignores any supplied creator or date. It extracts details from the URL, saves the nomination and looks up missing or unconfirmed attribution in the background. A failed provider request leaves the find pending. YouTube comment links never inherit video metadata. Instagram media IDs can suggest a day for review. This estimate cannot establish the exact publication time.
 - D1 enforces unique source IDs. Only the winning submission starts background checks. The Pages Function uses public provider metadata to look for an author, publication date, original wording and an embed. It only stores a short plain-text excerpt. An offered embed can still fail in the visitor’s browser. Links that encode a disallowed date are refused immediately. If a provider later confirms an ineligible date, the collector sees the rejection in My collection.
 - Open Pending to see all nominations. Ready for review includes a preview and the results of the checks. Approve publishes with the recorded evidence. Reject is immediate and can optionally include a note. Use Edit details and display options to change the excerpt, mark protected music or feature the find. Changing the creator or date of a ready post requires new evidence.
+- The desk sends the current screening attempt with each pending decision. If another tab starts a new check, refresh the queue and read the updated result before deciding. Duplicate links to unpublished posts receive the same message regardless of review status.
 - Needs verification filters the same queue to missing or uncertain information and manually flagged finds. Open the original, supply missing details and choose Confirm and approve to record your verification. A separate note is optional. Run checks again retries provider lookups. Blocked requests never count as proof that a post is ineligible. A check interrupted for more than 30 seconds can restart when the curator or collector views the queue. No scheduled job is required. Only a moderator can publish a find.
 - A public profile lists published finds. The private My collection page also shows pending, removed and declined items. The private Seconded tab lists published posts you have seconded. Sessions expire after 30 days. Sign in with the same Google account to access the collection from another browser.
 - Each collector can second a find once, can withdraw their second, and cannot second their own nomination. D1 enforces one second per Google account for a given find across devices. A person using multiple Google accounts could still cast multiple votes. Hourly sign-in limits use a rotating network identifier. Signed-in actions use a separate hourly limit for each collector and action. The voting limit is 120 requests per collector per UTC hour, including withdrawals and retries. Five seconds qualify a find for Hall candidates. Select a trophy and write a unique award title to induct it. Adjust the threshold in `shared/archive.ts`.
@@ -84,6 +87,8 @@ With `npm run dev` running, use `npm run test:traffic` to send two bursts of 500
 The flow test uses an isolated temporary database and local port 8796. It covers the browser, API, moderation, duplicate prevention, cutoff, voting, awards, reports and an unavailable backend. Run `node scripts/preview.mjs` with the local site running for desktop and phone captures.
 
 ## Cloudflare deployment
+
+Every build checks `public/opening.json` against the curated migrations in memory. A mismatch stops the build. Review the seed changes before regenerating the snapshot with `node scripts/snapshot.mjs`. The `npm run deploy` command also runs the unit and handler tests before building.
 
 Cloudflare Pages serves the site and D1 stores the archive. You can rename the Pages project independently of the database. The browser uses relative URLs throughout.
 

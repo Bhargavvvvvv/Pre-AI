@@ -5,8 +5,8 @@ import {
   utcDay,
   type Find,
   type LaunchSummary,
-} from "../shared/archive";
-import { cachedPublic, revision, invalidateFeeds } from "./edge";
+} from "../shared/archive.ts";
+import { cachedPublic, revision, invalidateFeeds } from "./edge.ts";
 
 export const columns = `f.id, f.url, f.platform, f.creator, f.title, f.collector, f.published, f.status, f.featured, f.protected_music, f.seconds, f.source_license, f.award, f.trophy, c.name`;
 export const tables = " FROM finds f JOIN collectors c ON c.id=f.collector ";

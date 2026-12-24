@@ -3,11 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build",
+    "build": "node scripts/snapshot.mjs --check && tsc --noEmit && vite build",
     "dev": "npm run db:local && npm run build && wrangler pages dev dist --port 8788",
     "db:local": "wrangler d1 migrations apply muhb-archive --local",
     "db:remote": "wrangler d1 migrations apply muhb-archive --remote",
-    "deploy": "npm run build && wrangler pages deploy dist --project-name \"${PAGES_PROJECT:?Set PAGES_PROJECT to your chosen project}\" --branch main",
+    "deploy": "npm test && npm run build && wrangler pages deploy dist --project-name \"${PAGES_PROJECT:?Set PAGES_PROJECT to your chosen project}\" --branch main",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "test:flows": "npm run build && node tests/flows.mjs",
     "usage": "node scripts/usage.mjs",

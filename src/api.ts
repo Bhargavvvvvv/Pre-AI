@@ -5,7 +5,7 @@ import {
   utcDay,
   type LaunchSummary,
   type Find,
-} from "../shared/archive";
+} from "../shared/archive.ts";
 export type Member = { id: string; name: string; curator?: true };
 export type Listing = {
   items: Find[];
@@ -15,12 +15,12 @@ export type Listing = {
   offline?: boolean;
 };
 export class ApiError extends Error {
-  constructor(
-    message: string,
-    public existing?: string,
-    public status?: number,
-  ) {
+  existing?: string;
+  status?: number;
+  constructor(message: string, existing?: string, status?: number) {
     super(message);
+    this.existing = existing;
+    this.status = status;
   }
 }
 export async function api<T = unknown>(
@@ -32,6 +32,8 @@ export async function api<T = unknown>(
   try {
     response = await fetch("/api/" + endpoint, {
       method: body ? "POST" : "GET",
+      mode: "same-origin",
+      redirect: "error",
       headers: {
         "Content-Type": "application/json",
       },

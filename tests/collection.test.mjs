@@ -9,7 +9,20 @@ import {
   publicSeconds,
   utcDay,
   checkDate,
+  cutoff,
 } from "../shared/archive.ts";
+
+test("The database enforces the publication cutoff even without the API", (t) => {
+  const db = collection();
+  t.after(() => db.close());
+  const change = db.prepare(
+    "UPDATE finds SET published=? WHERE id='candles' AND status='published'",
+  );
+  for (const date of [null, cutoff.slice(0, 10), cutoff, "2023-01-01"]) {
+    assert.throws(() => change.run(date), /CHECK constraint failed/);
+  }
+  assert.equal(change.run("2022-11-30T19:38:38.420Z").changes, 1);
+});
 
 test("The snapshot matches every published opening find", () => {
   const db = collection();

@@ -4,10 +4,11 @@ import {
   publicFeed,
   personalize,
   refreshFeeds,
-} from "../../server/feed";
-import { screen } from "../../server/screening";
-import { linkMetadata } from "../../server/metadata";
-import { BodyTooLarge, readJson, formLimit } from "../../shared/body";
+} from "../../server/feed.ts";
+import { screen } from "../../server/screening.ts";
+import { linkMetadata } from "../../server/metadata.ts";
+import { privateHeaders } from "../../server/headers.ts";
+import { BodyTooLarge, readJson, formLimit } from "../../shared/body.ts";
 import {
   boards,
   checkDate,
@@ -17,22 +18,22 @@ import {
   secondsNeeded,
   themes,
   type Find,
-} from "../../shared/archive";
+} from "../../shared/archive.ts";
 import {
   authenticate,
   AuthError,
   digest,
   getMember,
   type AuthEnv,
-} from "../../server/auth";
+} from "../../server/auth.ts";
 type Env = AuthEnv & { ADMIN_KEY: string };
 class Problem extends Error {
-  constructor(
-    message: string,
-    public status = 400,
-    public existing?: string,
-  ) {
+  status: number;
+  existing?: string;
+  constructor(message: string, status = 400, existing?: string) {
     super(message);
+    this.status = status;
+    this.existing = existing;
   }
 }
 function required(ok: unknown, msg: string, status = 400): asserts ok {
@@ -58,11 +59,7 @@ export const onRequest: PagesFunction<Env> = async ({
     p = url.searchParams;
   const db = env.DB,
     query = (sql: string, ...args: unknown[]) => db.prepare(sql).bind(...args);
-  const headers = new Headers({
-    "Cache-Control": "private, no-store",
-    "X-Content-Type-Options": "nosniff",
-    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
-  });
+  const headers = privateHeaders();
   const send = (data: unknown, status = 200) =>
     Response.json(data, { status, headers });
   try {
@@ -246,6 +243,11 @@ export const onRequest: PagesFunction<Env> = async ({
       required(auth || me, "Sign in with Google to continue.", 401);
       if (route === "auth/logout")
         return send(await authenticate(route, req, env, body, headers));
+      required(
+        env.ADMIN_KEY?.trim(),
+        "Account actions are temporarily unavailable.",
+        503,
+      );
       const window = Math.floor(Date.now() / 3600000);
       const bucket = await digest(
         env.ADMIN_KEY +
@@ -312,18 +314,15 @@ export const onRequest: PagesFunction<Env> = async ({
       ).first();
       if (!added) {
         const prev = await query(
-          "SELECT id,status FROM finds WHERE source=?",
+          "SELECT id FROM finds WHERE source=? AND status='published'",
           source.key,
         ).first<Find>();
         throw new Problem(
-          "Someone already nominated this original. " +
-            (prev?.status === "published"
-              ? "You can second it instead."
-              : prev?.status === "pending"
-                ? "It’s waiting for review."
-                : "It isn’t on display."),
+          prev
+            ? "Someone already nominated this original. You can second it instead."
+            : "This original can’t be nominated again.",
           409,
-          prev?.status === "published" ? prev.id : undefined,
+          prev?.id,
         );
       }
       // Save first. Slow or blocked providers must never cost a nomination.
@@ -332,6 +331,10 @@ export const onRequest: PagesFunction<Env> = async ({
     }
     const id = field("id");
     if (route === "vote") {
+      required(
+        typeof body.on === "boolean",
+        "Choose whether to second this find.",
+      );
       const on = body.on === true;
       const [, result] = await db.batch([
         on
@@ -376,7 +379,7 @@ export const onRequest: PagesFunction<Env> = async ({
         find = await query("SELECT * FROM finds WHERE id=?", id).first<Find>();
       required(find, "Find not found.", 404);
       required(
-        body.check_started === undefined ||
+        (find.status !== "pending" && body.check_started === undefined) ||
           body.check_started === find.check_started,
         "This nomination has newer checks. Refresh the queue.",
         409,
@@ -385,9 +388,11 @@ export const onRequest: PagesFunction<Env> = async ({
       if (action === "recheck") {
         const started = Date.now();
         const claim = await query(
-          "UPDATE finds SET screening='checking',check_started=?,checked_at=NULL,check_note=NULL,embed_check=NULL,evidence=NULL WHERE id=? AND status='pending' AND screening IN ('verify','ready')",
+          "UPDATE finds SET screening='checking',check_started=?,checked_at=NULL,check_note=NULL,embed_check=NULL,evidence=NULL WHERE id=? AND status='pending' AND screening IN ('verify','ready') AND screening=? AND check_started IS ?",
           started,
           id,
+          find.screening,
+          find.check_started,
         ).run();
         required(
           claim.meta.changes,
@@ -399,8 +404,9 @@ export const onRequest: PagesFunction<Env> = async ({
       }
       if (action === "verify") {
         result = await query(
-          "UPDATE finds SET screening='verify',check_note='Flagged for manual verification.',evidence=NULL WHERE id=? AND status='pending' AND screening='ready'",
+          "UPDATE finds SET screening='verify',check_note='Flagged for manual verification.',evidence=NULL WHERE id=? AND status='pending' AND screening='ready' AND check_started IS ?",
           id,
+          find.check_started,
         ).run();
       } else if (
         (action === "approve" && find.status === "pending") ||
@@ -491,13 +497,15 @@ export const onRequest: PagesFunction<Env> = async ({
       } else if (action === "reject" || action === "remove") {
         const reject = action === "reject";
         result = await query(
-          "UPDATE finds SET status=?,reason=? WHERE id=? AND status=?",
+          "UPDATE finds SET status=?,reason=? WHERE id=? AND status=?" +
+            (reject ? " AND screening IS ? AND check_started IS ?" : ""),
           reject ? "rejected" : "removed",
           reject && !String(body.reason || "").trim()
             ? "A curator declined this nomination."
             : field("reason", 300, 3),
           id,
           reject ? "pending" : "published",
+          ...(reject ? [find.screening, find.check_started] : []),
         ).run();
       } else if (action === "dismiss")
         result = await query("DELETE FROM reports WHERE find=?", id).run();
@@ -517,7 +525,7 @@ export const onRequest: PagesFunction<Env> = async ({
     if (e instanceof AuthError) return send({ error: e.message }, e.status);
     if (e instanceof Problem)
       return send({ error: e.message, existing: e.existing }, e.status);
-    console.error("Archive operation failed", route, (e as Error).name);
+    console.error("Archive operation failed", (e as Error).name);
     return send(
       { error: "The live archive is unavailable. Try again later." },
       503,

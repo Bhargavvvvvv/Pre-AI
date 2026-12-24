@@ -9,7 +9,7 @@ const keys = createLocalJWKSet({
 });
 const client = "tests.apps.googleusercontent.com";
 const now = Math.floor(Date.now() / 1000);
-function sign(overrides = {}, key = pair.privateKey) {
+function sign(overrides = {}, key = pair.privateKey, alg = "RS256") {
   return new SignJWT({
     aud: client,
     iss: "https://accounts.google.com",
@@ -19,7 +19,7 @@ function sign(overrides = {}, key = pair.privateKey) {
     nonce: "challenge",
     ...overrides,
   })
-    .setProtectedHeader({ alg: "RS256", kid: "fixture" })
+    .setProtectedHeader({ alg, kid: "fixture" })
     .sign(key);
 }
 test("A signed Google credential must belong to this client and current login", async () => {
@@ -35,6 +35,8 @@ test("A signed Google credential must belong to this client and current login", 
     { exp: now - 600 },
     { iat: now - 600 },
     { sub: "" },
+    { sub: 123 },
+    { sub: ["collector"] },
     { exp: undefined },
     { nonce: undefined },
   ]) {
@@ -44,6 +46,19 @@ test("A signed Google credential must belong to this client and current login", 
   const other = await generateKeyPair("RS256");
   await assert.rejects(
     verifyGoogle(await sign({}, other.privateKey), client, "challenge", keys),
+  );
+});
+test("Google sign-in requires RS256 even for a valid alternate fixture signature", async () => {
+  const alternate = await generateKeyPair("ES256");
+  const alternateKeys = createLocalJWKSet({
+    keys: [{ ...(await exportJWK(alternate.publicKey)), kid: "fixture" }],
+  });
+  const token = await sign({}, alternate.privateKey, "ES256");
+  await assert.rejects(
+    verifyGoogle(token, client, "challenge", alternateKeys),
+    {
+      code: "ERR_JOSE_ALG_NOT_ALLOWED",
+    },
   );
 });
 test("Missing client configuration disables sign-in", async () => {

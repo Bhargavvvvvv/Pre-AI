@@ -106,7 +106,7 @@ export async function verifyGoogle(
     payload.nonce !== nonce ||
     payload.aud !== clientId ||
     (payload.azp !== undefined && payload.azp !== clientId) ||
-    !payload.sub ||
+    typeof payload.sub !== "string" ||
     !/^[\x21-\x7e]{1,255}$/.test(payload.sub)
   )
     throw new Error("Invalid Google identity.");
@@ -128,12 +128,23 @@ export async function authenticate(
 ) {
   const db = env.DB;
   const previous = readCookie(req, "museum_session");
+  const nonceCookie = readCookie(req, "museum_nonce");
   if (route === "auth/logout") {
+    // End only this browser's session and any unfinished sign-in together.
+    const revoke: D1PreparedStatement[] = [];
     if (previous)
-      await db
-        .prepare("DELETE FROM sessions WHERE token_hash=?")
-        .bind(await digest(previous))
-        .run();
+      revoke.push(
+        db
+          .prepare("DELETE FROM sessions WHERE token_hash=?")
+          .bind(await digest(previous)),
+      );
+    if (nonceCookie)
+      revoke.push(
+        db
+          .prepare("DELETE FROM signin_challenges WHERE nonce_hash=?")
+          .bind(await digest(nonceCookie)),
+      );
+    if (revoke.length) await db.batch(revoke);
     headers.append("Set-Cookie", cookie(req, "museum_session", "", 0));
     headers.append("Set-Cookie", cookie(req, "museum_nonce", "", 0));
     return { me: null };
@@ -149,6 +160,13 @@ export async function authenticate(
     await db.batch([
       db.prepare("DELETE FROM signin_challenges WHERE expires<=unixepoch()"),
       db.prepare("DELETE FROM sessions WHERE expires<=unixepoch()"),
+      ...(nonceCookie
+        ? [
+            db
+              .prepare("DELETE FROM signin_challenges WHERE nonce_hash=?")
+              .bind(await digest(nonceCookie)),
+          ]
+        : []),
       db
         .prepare("INSERT INTO signin_challenges VALUES(?,unixepoch()+?)")
         .bind(await digest(nonce), challengeAge),
@@ -159,7 +177,7 @@ export async function authenticate(
     );
     return { clientId, nonce };
   }
-  const nonce = readCookie(req, "museum_nonce");
+  const nonce = nonceCookie;
   const invalid = new AuthError(
     "Google couldn’t verify this sign-in. Please try again.",
   );

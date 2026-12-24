@@ -41,6 +41,7 @@ async function getPreview(url: string, signal: AbortSignal): Promise<Preview> {
   const response = await fetch(url, {
     signal,
     credentials: "omit",
+    redirect: "error",
     referrerPolicy: "no-referrer",
   });
   if (!response.ok) throw Error();

@@ -6,6 +6,7 @@ import {
   ownerClaims,
 } from "./google.mjs";
 import { chromium } from "playwright";
+import { unstable_readConfig } from "wrangler";
 import { spawn, execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -15,6 +16,12 @@ import { setTimeout as delay } from "node:timers/promises";
 const folder = mkdtempSync(tmpdir() + "/muhb-"),
   cli = "node_modules/.bin/wrangler";
 const origin = "http://127.0.0.1:8796";
+// Pages runs from a disposable directory with a linked dist. Explicitly
+// select the same local D1 store as the migration commands below.
+const database = unstable_readConfig({}).d1_databases.find(
+  (binding) => binding.binding === "DB",
+);
+assert(database?.database_id, "Expected the DB binding in wrangler.jsonc");
 const key = await testProject(folder);
 execFileSync(
   cli,
@@ -51,6 +58,8 @@ const server = spawn(
     "pages",
     "dev",
     "dist",
+    "--d1",
+    "DB=" + database.database_id,
     "--persist-to",
     folder,
     "--port",
@@ -273,11 +282,59 @@ try {
     });
   });
   await googleButton(page, "browser-collector");
+  // A loaded frame with no provider callback must fall back to the excerpt.
+  const silent = await browser.newPage();
+  silent.setDefaultTimeout(5000);
+  await silent.clock.install();
+  await silent.route(/^https:\/\//, (route) =>
+    route.fulfill({ contentType: "text/html", body: "<p>Fixture</p>" }),
+  );
+  await silent.goto(origin + "/find/candles");
+  const waiting = silent.locator(
+    'iframe.waiting[title="Twitter post by @dril"]',
+  );
+  await waiting.waitFor({ state: "attached" });
+  await silent.clock.fastForward(10001);
+  await waiting.waitFor({ state: "detached" });
+  await silent
+    .getByText(/Candles \$3,600/)
+    .first()
+    .waitFor();
+  await silent.close();
   await page.goto(origin);
   const inlineTweet = page.locator(
     'iframe.ready[title="Twitter post by @dril"]',
   );
   await inlineTweet.waitFor();
+  assert.equal((await inlineTweet.boundingBox()).height, 365);
+  assert.equal(
+    await inlineTweet.getAttribute("sandbox"),
+    "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation",
+  );
+  // Only messages belonging to this frame, provider and size range count.
+  await inlineTweet.evaluate(async (frame) => {
+    const origin = new URL(frame.src).origin;
+    const resize = (origin, source, height) =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin,
+          source,
+          data: {
+            "twttr.embed": {
+              method: "twttr.private.resize",
+              params: [{ height }],
+            },
+          },
+        }),
+      );
+    resize("https://other.example", frame.contentWindow, 400);
+    resize(origin, window, 410);
+    resize(origin, frame.contentWindow, 2401);
+    resize(origin, frame.contentWindow, 89);
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+  });
   assert.equal((await inlineTweet.boundingBox()).height, 365);
   assert.equal(await page.locator(".demoVotes, .second span").count(), 0);
   await page.getByText("6 discoveries preserved", { exact: true }).waitFor();
@@ -434,10 +491,16 @@ try {
   assert.match(
     (await request("submit", { url: flagged.url }, 409, authenticated)).data
       .error,
-    /waiting for review/,
+    /can’t be nominated again/,
   );
+  let currentCheck = flagged.check_started;
   const review = (fields, status = 200) =>
-    request("review", { id, ...fields }, status, ownerSession);
+    request(
+      "review",
+      { id, check_started: currentCheck, ...fields },
+      status,
+      ownerSession,
+    );
   const approve = {
     action: "approve",
     creator: "Test",
@@ -448,6 +511,8 @@ try {
   await review({ action: "recheck" });
   const retried = await waitForScreening(id);
   assert(retried.check_started > flagged.check_started);
+  await review({ action: "reject" }, 409);
+  currentCheck = retried.check_started;
   await review(approve, 400);
   await review({ ...approve, creator: "", published: "2020-03-01" }, 400);
   await review({ ...approve, published: "2022-11-30" }, 400);
@@ -945,10 +1010,26 @@ try {
   await otherTab.route(/^https:\/\//, (route) => route.abort());
   await otherTab.goto(origin + "/review");
   await otherTab.getByRole("heading", { name: "Curator desk" }).waitFor();
+  const restored = await ownerBrowser.newPage();
+  restored.setDefaultTimeout(5000);
+  await restored.addInitScript(() => {
+    delete window.BroadcastChannel;
+  });
+  await restored.route(/^https:\/\//, (route) => route.abort());
+  await restored.goto(origin + "/review");
+  await restored.getByRole("heading", { name: "Curator desk" }).waitFor();
   await desk.getByRole("button", { name: "Sign out", exact: true }).click();
   await otherTab.getByRole("heading", { name: "Page not found" }).waitFor();
   await hidden(otherTab);
   await otherTab.close();
+  await restored.evaluate(() =>
+    window.dispatchEvent(
+      new PageTransitionEvent("pageshow", { persisted: true }),
+    ),
+  );
+  await restored.getByRole("heading", { name: "Page not found" }).waitFor();
+  await hidden(restored);
+  await restored.close();
   await desk.waitForURL(origin + "/");
   await desk.getByRole("button", { name: "Sign in", exact: true }).waitFor();
   await hidden(desk);

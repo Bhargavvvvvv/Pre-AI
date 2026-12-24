@@ -53,6 +53,27 @@ test("Stack Exchange metadata targets the exact comment and normalizes UTC", asy
     "https://api.stackexchange.com/2.3/comments/123?site=stackoverflow.com&filter=withbody",
   );
   assert.equal(lookup.mock.calls[0].arguments[1].redirect, "manual");
+  const headers = new Headers(lookup.mock.calls[0].arguments[1].headers);
+  assert.equal(headers.has("Cookie"), false);
+  assert.equal(headers.has("Authorization"), false);
+});
+test("Provider deadlines leave attribution for manual review", async (t) => {
+  const deadline = t.mock.method(AbortSignal, "timeout", () =>
+    AbortSignal.abort(new DOMException("Fixture deadline", "TimeoutError")),
+  );
+  const provider = t.mock.method(globalThis, "fetch", async (_url, init) => {
+    init.signal.throwIfAborted();
+    return Response.json({ items: [] });
+  });
+  const result = await lookupMetadata(
+    parseSource("https://stackoverflow.com/a/1732454"),
+  );
+  assert.equal(deadline.mock.calls[0].arguments[0], 3500);
+  assert.equal(
+    provider.mock.calls[0].arguments[1].signal,
+    deadline.mock.calls[0].result,
+  );
+  assert.deepEqual(result, { issue: "Could not confirm public access." });
 });
 test("Missing metadata and comment links do not attribute the parent video", async (t) => {
   const failed = t.mock.method(
