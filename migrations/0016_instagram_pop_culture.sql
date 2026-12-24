@@ -1,0 +1,31 @@
+-- Retire only the unseconded opening comics. Keep their IDs and moderation history.
+UPDATE finds SET status='removed', featured=0, reason='Rotated out of the opening Instagram collection.'
+WHERE platform='Instagram' AND collector='museum' AND status='published'
+  AND seconds=0 AND award IS NULL
+  AND id IN (
+    'collection-ig-02','collection-ig-06','collection-ig-07','collection-ig-08','collection-ig-09',
+    'collection-ig-10','collection-ig-11','collection-ig-12','collection-ig-13','collection-ig-14',
+    'collection-ig-15','collection-ig-16','collection-ig-17','collection-ig-18','collection-ig-19'
+  );
+
+-- Rotate the new picks with the world-record egg. Keep previous finds browsable.
+UPDATE finds SET featured=0
+WHERE platform='Instagram' AND collector='museum' AND status='published'
+  AND id LIKE 'collection-ig-%' AND featured IN (1,2) AND award IS NULL;
+
+INSERT INTO finds(id,source,url,platform,creator,title,note,collector,published,evidence,status,featured) VALUES
+('collection-ig-pop-01-pointing','ig:CaUsPbUquKV','https://www.instagram.com/p/CaUsPbUquKV/','Instagram','@tomholland2013','Three Spider-Men pointing at each other 😏😏😏','','museum','2022-02-23','Instagram embed, shortcode day and coverage at https://www.tbsnews.net/splash/tom-holland-tobey-maguire-and-andrew-garfield-recreate-classic-spiderman-meme-375454','published',3),
+('collection-ig-pop-02-smudge','ig:Bx-UY1Qp1I9','https://www.instagram.com/p/Bx-UY1Qp1I9/','Instagram','@smudge_lord','If you’re going to post my face on the internet, at least tag me 😒','','museum','2019-05-27','Instagram embed, shortcode day and coverage at https://mobilesyrup.com/2019/11/18/unimpressed-cat-meme-lives-ottawa/','published',3),
+('collection-ig-pop-03-mittens','ig:CKSwku9hd-i','https://www.instagram.com/p/CKSwku9hd-i/','Instagram','@vancityreynolds','Deadpool and Bernie Sanders on a bench, mittens and all.','','museum','2021-01-21','Instagram embed, shortcode day and coverage at https://www.q102.ie/news/entertainment/bernie-sanders-reacts-to-viral-inauguration-mittens-memes/','published',3),
+('collection-ig-pop-04-cheems','ig:BYntbPTF1_f','https://www.instagram.com/p/BYntbPTF1_f/','Instagram','@balltze','Thought I have a shibainu but this is not 🙄','','museum','2017-09-04','Instagram embed, shortcode day and coverage at https://dailydot.com/cheems-meme','published',3),
+('collection-ig-pop-05-fanny-pack','ig:BUdR1j2FHjB','https://www.instagram.com/p/BUdR1j2FHjB/','Instagram','@therock','The Rock recreates his 1990s turtleneck and fanny pack photo.','','museum','2017-05-24T01:57:58.000Z','Instagram embed and original timestamp in https://www.wwe.com/article/the-rock-fanny-pack-photo-recreation','published',3),
+('collection-ig-pop-06-dolly','ig:B7l01DEF4HI','https://www.instagram.com/p/B7l01DEF4HI/','Instagram','@dollyparton','Get you a woman who can do it all 😉','','museum','2020-01-21T18:02:01.000Z','Instagram embed and original timestamp in https://countryfancast.com/the-dolly-parton-challenge/','published',3),
+('collection-ig-pop-07-eggdog','ig:BtNjrK3B-5P','https://www.instagram.com/p/BtNjrK3B-5P/','Instagram','@groomer_andrea','Pompom the Pomeranian gets an egg-shaped haircut.','','museum','2019-01-29T08:31:14.000Z','Instagram embed and original timestamp in https://knowyourmeme.com/sensitive/memes/eggdog','published',3),
+('collection-ig-pop-08-2020','ig:CDeVFwMguEk','https://www.instagram.com/p/CDeVFwMguEk/','Instagram','@reesewitherspoon','Yup. #2020challenge','','museum','2020-08-04T16:21:09.000Z','Instagram embed and original timestamp in https://www.hindustantimes.com/it-s-viral/celebs-use-their-pictures-as-memes-to-describe-months-of-2020-trend-takes-over-social-media/story-4Ef9c7WGkjpHYZvLifwsCL.html','published',3),
+('collection-ig-pop-09-tiny-bag','ig:B5RIJ9hhSPN','https://www.instagram.com/p/B5RIJ9hhSPN/','Instagram','@lizzobeeating','@maisonvalentino bag big enough for my fucks to give.','','museum','2019-11-25','Instagram embed, shortcode day and coverage at https://celebrityinsider.org/lizzos-tiny-purse-at-the-amas-won-the-red-carpet-fans-cant-stop-talking-about-it-344845/','published',3),
+('collection-ig-pop-10-chess','ig:ClJqW1ZtmIl','https://www.instagram.com/p/ClJqW1ZtmIl/','Instagram','@cristiano','Messi and Ronaldo playing chess on a suitcase.','','museum','2022-11-19','Instagram embed, shortcode day and coverage at https://tvmnews.mt/en/news/watch-ronaldo-and-messi-in-photo-of-the-century/','published',3),
+('collection-ig-pop-11-halloween','ig:B4RB3rjFteP','https://www.instagram.com/p/B4RB3rjFteP/','Instagram','@kevinhart4real','Kevin Hart as The Rock, down to the napkin under his elbow.','','museum','2019-10-31','Instagram embed, shortcode day and coverage at https://www.thewrap.com/kevin-hart-trolls-dwayne-johnson-for-halloween-re-creates-iconic-fanny-pack-outfit-photo/','published',3),
+('collection-ig-pop-12-salt-bae','ig:BO9dI9ujWNI','https://www.instagram.com/p/BO9dI9ujWNI/','Instagram','@nusr_et','Ottoman steak 🔪','','museum','2017-01-07T10:44:04.000Z','Instagram embed and original timestamp in https://knowyourmeme.com/memes/salt-bae','published',2),
+('collection-ig-pop-13-worm','ig:CkaTBpEDtzG','https://www.instagram.com/p/CkaTBpEDtzG/','Instagram','@heidiklum','Heidi Klum dressed as a worm for Halloween.','','museum','2022-11-01','Instagram embed, shortcode day and coverage at https://www.purewow.com/news/heidi-klum-halloween-costume-2022','published',2),
+('collection-ig-pop-14-friends','ig:B3o8vWDhlOh','https://www.instagram.com/p/B3o8vWDhlOh/','Instagram','@jenniferaniston','And now we’re Instagram FRIENDS too. HI INSTAGRAM 👋🏻','','museum','2019-10-15T13:03:18.000Z','Instagram embed and original timestamp in https://www.cbsnews.com/news/jennifer-aniston-instagram-friends-courtney-cox-lisa-kudrow-matt-leblanc-matthew-perry-david-schwimmer-reese/','published',2),
+('collection-ig-pop-15-edchup','ig:ByVKUSzBgr5','https://www.instagram.com/p/ByVKUSzBgr5/','Instagram','@teddysphotos','Ed Sheeran kisses a bottle of Edchup.','','museum','2019-06-05T14:00:09.000Z','Instagram embed and original timestamp in https://musebyclios.com/music/ed-sheeran-got-his-own-heinz-ketchup-bottle-and-even-wrote-an-ad-for-them/','published',2);

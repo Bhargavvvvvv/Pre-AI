@@ -50,6 +50,7 @@ test("The snapshot matches every published opening find", () => {
       "creator",
       "title",
       "published",
+      "featured",
       "source_license",
       "seconds",
     ])
@@ -161,17 +162,31 @@ test("Retired platforms leave no public finds or awards", () => {
   db.close();
 });
 
-test("The Instagram expansion preserves the originals and uses verified new links", () => {
+test("Instagram rotates the pop culture picks and egg while keeping the oddities browsable", () => {
   const db = collection();
-  const picks = db
+  const instagram = db
     .prepare(
-      "SELECT * FROM finds WHERE status='published' AND id LIKE 'collection-ig-odd-%'",
+      "SELECT * FROM finds WHERE status='published' AND platform='Instagram' ORDER BY featured DESC,created DESC,id",
     )
     .all();
-  assert.equal(picks.length, 15);
-  assert.equal(new Set(picks.map((row) => row.creator)).size, 8);
+  const oddities = instagram.filter((row) =>
+    row.id.startsWith("collection-ig-odd-"),
+  );
+  const moments = instagram.filter((row) =>
+    row.id.startsWith("collection-ig-pop-"),
+  );
+  assert.equal(oddities.length, 15);
+  assert.equal(new Set(oddities.map((row) => row.creator)).size, 8);
+  assert.equal(moments.length, 15);
+  assert.equal(new Set(moments.map((row) => row.creator)).size, 15);
+  assert.equal(instagram[0].id, "egg");
+  assert.deepEqual(instagram.slice(1, 16), moments);
+  assert.deepEqual(
+    instagram.filter((row) => row.featured > 0),
+    [instagram[0], ...moments],
+  );
   assert(
-    picks.every(
+    [...oddities, ...moments].every(
       (row) =>
         row.platform === "Instagram" &&
         row.demo_seconds === 0 &&
