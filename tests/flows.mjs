@@ -30,7 +30,7 @@ execFileSync(
   { stdio: "ignore" },
 );
 // Keep the interactive fixture small so each provider failure is deterministic.
-// The full 104-post collection is exercised in collection.test.mjs.
+// The full 87-post collection is exercised in collection.test.mjs.
 execFileSync(
   cli,
   [
@@ -116,8 +116,14 @@ try {
     };
     return request("auth/google", body, 200, start.cookie);
   };
+  for (const name of ["Reddit", "TikTok"]) {
+    assert.equal((await request("finds?board=" + name)).data.items.length, 0);
+  }
+  for (const id of ["potato", "kevin", "cranberry"]) {
+    assert.equal((await request("finds?id=" + id)).data.items.length, 0);
+  }
   const spotlight = (await request("finds?board=Twitter&sort=featured")).data;
-  assert.equal(spotlight.launch.total, 9);
+  assert.equal(spotlight.launch.total, 6);
   assert.equal(spotlight.items[0].id, spotlight.launch.dailyId);
   const yesterday = (
     await request(
@@ -142,6 +148,12 @@ try {
   const apiAccount = await request("auth/google", fresh, 200, attempt.cookie);
   await request("auth/google", fresh, 401, attempt.cookie);
   const authenticated = apiAccount.cookie;
+  for (const url of [
+    "https://www.reddit.com/r/tifu/comments/2tdbig/",
+    "https://www.tiktok.com/@example/video/6891234567890123456",
+  ]) {
+    await request("submit", { url }, 400, authenticated);
+  }
   assert.equal(
     (await login("api-collector")).data.me.id,
     apiAccount.data.me.id,
@@ -197,14 +209,8 @@ try {
   browser = await chromium.launch();
   const page = await browser.newPage();
   const errors = [];
-  let simulateBlockedReddit = true;
   page.setDefaultTimeout(5000);
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.route("**/api/preview?*", (route) =>
-    route.request().url().endsWith("=kevin")
-      ? route.fulfill({ json: { title: "Discussion title" } })
-      : route.fulfill({ status: 404, json: {} }),
-  );
   // Simulate provider messages so tests do not depend on third-party networks.
   await page.route(/^https:\/\//, async (route) => {
     const u = new URL(route.request().url());
@@ -224,32 +230,19 @@ try {
           ],
         },
       });
-    if (u.hostname === "p16-va-tiktok.ibyteimg.com")
-      return route.fulfill({
-        contentType: "image/svg+xml",
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="578" height="592"/>',
-      });
     const message =
-      u.hostname === "www.tiktok.com"
-        ? { type: "onPlayerReady" }
-        : u.hostname === "platform.twitter.com"
-          ? {
-              "twttr.embed": {
-                method: "twttr.private.resize",
-                params: [{ height: 365 }],
-              },
-            }
-          : u.hostname === "www.instagram.com"
-            ? JSON.stringify({ type: "MEASURE", details: { height: 510 } })
-            : u.hostname === "www.youtube-nocookie.com"
-              ? JSON.stringify({ event: "onReady" })
-              : u.hostname === "embed.reddit.com" && !simulateBlockedReddit
-                ? JSON.stringify(
-                    u.pathname.includes("testing")
-                      ? { type: "resize.embed", data: 285 }
-                      : { type: "error.embed" },
-                  )
-                : null;
+      u.hostname === "platform.twitter.com"
+        ? {
+            "twttr.embed": {
+              method: "twttr.private.resize",
+              params: [{ height: 365 }],
+            },
+          }
+        : u.hostname === "www.instagram.com"
+          ? JSON.stringify({ type: "MEASURE", details: { height: 510 } })
+          : u.hostname === "www.youtube-nocookie.com"
+            ? JSON.stringify({ event: "onReady" })
+            : null;
     if (!message) return route.fulfill({ status: 403, body: "Blocked" });
     return route.fulfill({
       contentType: "text/html",
@@ -267,7 +260,7 @@ try {
   await inlineTweet.waitFor();
   assert.equal((await inlineTweet.boundingBox()).height, 365);
   assert.equal(await page.locator(".demoVotes, .second span").count(), 0);
-  await page.getByText("9 discoveries preserved", { exact: true }).waitFor();
+  await page.getByText("6 discoveries preserved", { exact: true }).waitFor();
   assert.equal(await page.locator(".dailyPick").count(), 1);
   assert.equal(
     await page.locator(".card:first-child .pickLabel").innerText(),
@@ -304,20 +297,7 @@ try {
     );
   };
   await checkPlatform("Twitter", 2);
-  await checkPlatform("Reddit", 2);
-  await page.locator(".postLoading").first().waitFor();
-  assert.equal(
-    await page.locator(".card .postMetadata,.card .post").count(),
-    0,
-  );
-  await page.getByText("u/NotKnowPotato", { exact: true }).waitFor();
-  await page.locator(".sourcePost").getByText("Discussion title").waitFor();
-  await page
-    .locator(".sourcePost")
-    .getByText(/Kevin ate/)
-    .waitFor();
-  simulateBlockedReddit = false;
-  await page.locator(".postMetadata").getByText("Jan 24, 2015").waitFor();
+  assert.equal(await page.locator(".pickPlatforms button").count(), 4);
   await checkPlatform("YouTube", 2);
   await page.locator('iframe.ready[title="YouTube post by jawed"]').waitFor();
   const secondVideo = page.locator(
@@ -341,14 +321,6 @@ try {
   await page
     .locator('iframe.ready[title="Instagram post by @world_record_egg"]')
     .waitFor();
-  await checkPlatform("TikTok", 1);
-  await page.locator(".stills").getByText("1 / 15").waitFor();
-  await page.getByRole("button", { name: "Next still" }).click();
-  await page.locator(".stills").getByText("2 / 15").waitFor();
-  assert.equal(
-    await page.locator(".inlinePicks iframe,.inlinePicks .post").count(),
-    0,
-  );
   await checkPlatform("Stack Exchange", 1);
   await page
     .locator(".sourcePost")
@@ -398,10 +370,7 @@ try {
   await click("Submit a find");
   await field("url", post.url);
   await page.getByText("This post is already in the museum.").waitFor();
-  await field(
-    "url",
-    "https://www.reddit.com/r/example/comments/abcdef/comment/testing/",
-  );
+  await field("url", "https://www.instagram.com/p/TestPost/");
   assert.equal(await page.locator("dialog textarea").count(), 0);
   assert.equal(await page.locator("dialog input,dialog select").count(), 1);
   const sending = page.waitForRequest(
@@ -409,7 +378,7 @@ try {
   );
   await click("Submit for review");
   assert.deepEqual((await sending).postDataJSON(), {
-    url: "https://www.reddit.com/r/example/comments/abcdef/comment/testing/",
+    url: "https://www.instagram.com/p/TestPost/",
   });
   await click("View my nominations");
   await page.getByText("pending", { exact: true }).waitFor();
@@ -422,12 +391,12 @@ try {
     .id;
   assert.equal((await request("finds?id=" + id)).data.items.length, 0);
   assert.equal(
-    (await request("finds?q=https://www.reddit.com/comments/abcdef/_/testing/"))
-      .data.items.length,
+    (await request("finds?q=https://www.instagram.com/p/TestPost/")).data.items
+      .length,
     0,
   );
   await request("preview?id=" + id, null, 404);
-  await request("preview?id=candles", null, 404);
+
   const waitForScreening = async (record) => {
     for (let i = 0; i < 60; i++) {
       const rows = (
@@ -469,29 +438,29 @@ try {
   assert.equal("note" in published, false);
   for (const key of ["screening", "check_note", "evidence", "check_started"])
     assert.equal(key in published, false);
-  await page.goto(origin + "/?platform=reddit");
-  await page.locator('iframe.ready[title="Reddit post by Test"]').waitFor();
-  assert.equal(await page.locator(".inlinePicks .card").count(), 3);
-  await page.getByText("10 discoveries preserved", { exact: true }).waitFor();
+  await page.goto(origin + "/?platform=instagram");
+  await page.locator('iframe.ready[title="Instagram post by Test"]').waitFor();
+  assert.equal(await page.locator(".inlinePicks .card").count(), 2);
+  await page.getByText("7 discoveries preserved", { exact: true }).waitFor();
   await page.getByLabel("Sort posts").selectOption("new");
   await page
-    .locator('.card:first-child iframe.ready[title="Reddit post by Test"]')
+    .locator('.card:first-child iframe.ready[title="Instagram post by Test"]')
     .waitFor();
   await page.getByLabel("Sort posts").selectOption("featured");
   await page
-    .locator('.card:last-child iframe.ready[title="Reddit post by Test"]')
+    .locator('.card:last-child iframe.ready[title="Instagram post by Test"]')
     .waitFor();
   await page.goto(origin + "/find/" + id);
-  await page.locator('iframe.ready[title="Reddit post by Test"]').waitFor();
+  await page.locator('iframe.ready[title="Instagram post by Test"]').waitFor();
   await page.goto(origin + "/profile");
   await page
-    .locator('.publishedRecord iframe.ready[title="Reddit post by Test"]')
+    .locator('.publishedRecord iframe.ready[title="Instagram post by Test"]')
     .waitFor();
   await request("vote", { id, on: true }, 400, cookie);
   const vote = await request("vote", { id, on: true }, 200, authenticated);
   // Prime a new cache key with a signed-in voter. Both a different
   // account and a guest must get their own state on the same cached page.
-  const endpoint = "finds?board=Reddit&sort=top";
+  const endpoint = "finds?board=Instagram&sort=top";
   const memberFeed = await request(endpoint, null, 200, authenticated);
   assert.equal(memberFeed.data.items[0].id, id);
   assert.equal(memberFeed.data.items[0].voted, 1);
@@ -511,7 +480,7 @@ try {
   assert.equal(ownerFeed.data.items[0].voted, 0);
   assert.equal((await request(endpoint)).data.me, null);
   assert.equal(
-    (await request("finds?view=mine&board=Reddit", null, 200, authenticated))
+    (await request("finds?view=mine&board=Instagram", null, 200, authenticated))
       .cache,
     null,
   );
@@ -661,9 +630,11 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(origin);
   await click("Search");
-  await field("q", "potato");
+  await field("q", "world_record_egg");
   await page.locator("dialog input").press("Enter");
-  await page.getByText("u/NotKnowPotato", { exact: true }).waitFor();
+  await page
+    .locator('iframe.ready[title="Instagram post by @world_record_egg"]')
+    .waitFor();
   await click("Second");
   await page.getByText("Sign in to second this find").waitFor();
   await click("Continue with Google");
@@ -677,11 +648,15 @@ try {
   await page.goto(origin + "/profile");
   await page.getByRole("link", { name: "Seconded", exact: true }).click();
   await page.locator(".inlinePicks .second[aria-pressed=true]").waitFor();
-  await page.getByText("u/NotKnowPotato", { exact: true }).waitFor();
+  await page
+    .locator('iframe.ready[title="Instagram post by @world_record_egg"]')
+    .waitFor();
   await page.locator(".second").click();
   await page.getByText("You haven’t seconded any finds yet.").waitFor();
-  await page.goto(origin + "/search?q=2015");
-  await page.getByText("u/NotKnowPotato", { exact: true }).waitFor();
+  await page.goto(origin + "/search?q=2019");
+  await page
+    .locator('iframe.ready[title="Instagram post by @world_record_egg"]')
+    .waitFor();
   await click("Second");
   await page.locator(".second[aria-pressed=true]").waitFor();
   await click("Menu");
@@ -692,11 +667,13 @@ try {
       .locator(".pickPlatforms")
       .getByRole("button", { name, exact: true })
       .click();
-  await platformTab("Reddit");
+  await platformTab("Instagram");
   await page
-    .getByRole("button", { name: "Details for u/NotKnowPotato", exact: true })
+    .getByRole("button", { name: "Details for @world_record_egg", exact: true })
     .scrollIntoViewIfNeeded();
-  await page.getByText("u/NotKnowPotato", { exact: true }).waitFor();
+  await page
+    .locator('iframe.ready[title="Instagram post by @world_record_egg"]')
+    .waitFor();
   await page.locator(".inlinePicks .second[aria-pressed=true]").waitFor();
   await platformTab("Twitter");
   // The rotating lead card can put this embed below the lazy loading boundary.
@@ -726,11 +703,6 @@ try {
   await secondVideo.waitFor();
   await platformTab("Stack Exchange");
   await page.locator(".inlinePicks .sourcePost").getByText("bobince").waitFor();
-  await platformTab("TikTok");
-  await page
-    .locator(".inlinePicks .photoPost")
-    .getByText("@420doggface208")
-    .waitFor();
   assert.equal(await page.getByLabel("Sort posts").inputValue(), "old");
   await page.goto(origin + "/boards/youtube?sort=old");
   await page.waitForURL("**/?sort=old&platform=youtube#archive");
@@ -747,8 +719,8 @@ try {
           {
             ...sample,
             id: "example",
-            platform: "TikTok",
-            url: "https://www.tiktok.com/@example/video/6891234567890123456",
+            platform: "Instagram",
+            url: "https://www.instagram.com/p/ExampleTest/",
             creator: "@example",
           },
           {
@@ -762,7 +734,9 @@ try {
     }),
   );
   await page.goto(origin + "/boards");
-  await page.locator('iframe.ready[title="TikTok post by @example"]').waitFor();
+  await page
+    .locator('iframe.ready[title="Instagram post by @example"]')
+    .waitFor();
   await page.locator(".sourcePost").getByText("A preserved comment").waitFor();
   assert.equal(await page.locator(".card iframe").count(), 1);
   await page.unroute("**/api/finds**");
@@ -814,7 +788,7 @@ try {
     return route.fulfill({ json: { items, me: null, more: offset < 24 } });
   });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto(origin + "/?platform=reddit");
+  await page.goto(origin + "/?platform=instagram");
   const cards = page.locator(".inlinePicks .card");
   const bottom = () =>
     page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
@@ -826,10 +800,10 @@ try {
   await cards.nth(24).waitFor();
   assert.equal(await cards.count(), 25);
   assert.deepEqual(offsets, [
-    ["Reddit", 0],
-    ["Reddit", 12],
-    ["Reddit", 12],
-    ["Reddit", 24],
+    ["Instagram", 0],
+    ["Instagram", 12],
+    ["Instagram", 12],
+    ["Instagram", 24],
   ]);
   assert.equal((await page.locator(".pickPlatforms").boundingBox()).y, 0);
   assert.equal(
@@ -853,11 +827,10 @@ try {
   );
   await page.goto(origin);
   await page.getByText(/Live archive paused/).waitFor();
-  await page.getByText("104 discoveries preserved", { exact: true }).waitFor();
+  await page.getByText("87 discoveries preserved", { exact: true }).waitFor();
   assert.equal(await page.locator(".card:first-child.dailyPick").count(), 1);
   await checkPlatform("Twitter", 12);
-  await checkPlatform("Reddit", 12);
-  await checkPlatform("Instagram", 20);
+  await checkPlatform("Instagram", 35);
   assert(await page.locator(".second").first().isDisabled());
   await click("Random find");
   await page.getByText("Open original").waitFor();
@@ -869,7 +842,7 @@ try {
   const linkOnly = await request(
     "submit",
     {
-      url: "https://www.tiktok.com/@example/video/6891234567890123456",
+      url: "https://x.com/example/status/1082422165696335874",
       creator: "forged",
       published: "2000-01-01",
     },
@@ -882,7 +855,7 @@ try {
   assert.equal(nomination.creator, "@example");
   assert.equal(
     nomination.published,
-    new Date(Number(6891234567890123456n >> 32n) * 1000).toISOString(),
+    new Date(Number(1082422165696335874n >> 22n) + 1288834974657).toISOString(),
   );
   const comment = await request(
     "submit",

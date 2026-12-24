@@ -1,9 +1,7 @@
 export const boards = [
   "Twitter",
   "Instagram",
-  "Reddit",
   "YouTube",
-  "TikTok",
   "Stack Exchange",
 ] as const;
 export type Board = (typeof boards)[number];
@@ -29,7 +27,6 @@ export function utcDay(now = Date.now()) {
 }
 export const themes = [
   "Candle",
-  "Potato",
   "Egg",
   "Brain",
   "Disk",
@@ -72,7 +69,7 @@ export interface Source {
 }
 export function parseSource(value: string): Source {
   const invalid = new Error(
-    "Paste a full public post or comment link from one of the six boards. Open share links first to get the original URL.",
+    "Paste a full public post or comment link from a supported platform. Open share links first to get the original URL.",
   );
   let u: URL;
   try {
@@ -126,23 +123,6 @@ export function parseSource(value: string): Source {
       embed: url + "embed/",
     };
   }
-  if (
-    host === "tiktok.com" &&
-    (m = /^\/@[\w.]+\/(?:video|photo)\/([1-9]\d{17,18})$/.exec(path))
-  ) {
-    const instant = new Date(Number(BigInt(m[1]) >> 32n) * 1000).toISOString();
-    // Video IDs have second precision. The launch second needs separate evidence.
-    const timestamp =
-      instant.slice(0, 19) === cutoff.slice(0, 19) ? undefined : instant;
-    return {
-      key: "tt:" + m[1],
-      suggestedCreator: path.split("/")[1],
-      platform: "TikTok",
-      url: "https://www.tiktok.com" + path,
-      timestamp,
-      embed: "https://www.tiktok.com/player/v1/" + m[1] + "?autoplay=0",
-    };
-  }
   if (["youtube.com", "youtu.be", "youtube-nocookie.com"].includes(host)) {
     const id =
       host === "youtu.be"
@@ -167,29 +147,6 @@ export function parseSource(value: string): Source {
       embed: comment
         ? undefined
         : "https://www.youtube-nocookie.com/embed/" + id,
-    };
-  }
-  if (["reddit.com", "redd.it"].includes(host)) {
-    const match =
-      host === "redd.it"
-        ? /^\/([a-z0-9]+)$/i.exec(path)
-        : /^(?:\/r\/[a-z0-9_]+)?\/comments\/([a-z0-9]+)(?:\/[^/]+(?:\/([a-z0-9]+))?)?$/i.exec(
-            path,
-          );
-    if (!match) throw invalid;
-    const post = match[1].toLowerCase(),
-      comment = match[2]?.toLowerCase();
-    const sub = path.match(/^\/r\/[a-z0-9_]+/i)?.[0] || "";
-    const clean =
-      sub + "/comments/" + post + (comment ? "/_/" + comment : "") + "/";
-    return {
-      key: comment ? "rc:" + comment : "r:" + post,
-      platform: "Reddit",
-      url: "https://www.reddit.com" + clean,
-      embed:
-        "https://embed.reddit.com" +
-        clean +
-        "?ref_source=embed&ref=share&embed=true",
     };
   }
   if (
@@ -263,7 +220,7 @@ export function stackEndpoint(source: Source) {
 
 export type Presentation =
   | { kind: "frame" | "stack" | "poster"; url: string }
-  | { kind: "stills" | "thumbnail" | "comment" | "excerpt" };
+  | { kind: "comment" | "excerpt" };
 
 export function presentationFor(
   item: Pick<Find, "url" | "protected_music">,
@@ -274,14 +231,12 @@ export function presentationFor(
   } catch {
     return { kind: "excerpt" };
   }
-  if (source.key === "tt:6876424179084709126") return { kind: "stills" };
   if (source.platform === "Stack Exchange") {
     return { kind: "stack", url: stackEndpoint(source) + "&filter=withbody" };
   }
   if (source.platform === "YouTube" && !source.embed)
     return { kind: "comment" };
   if (item.protected_music) {
-    if (source.platform === "TikTok") return { kind: "thumbnail" };
     if (source.platform === "YouTube")
       return {
         kind: "poster",

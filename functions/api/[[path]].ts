@@ -103,8 +103,11 @@ export const onRequest: PagesFunction<Env> = async ({
           order = "f.created ASC,f.id";
         } else if (view === "mine") {
           if (!me) return send({ items: [], me });
-          conditions = ["f.collector=?"];
-          args.push(user);
+          conditions = [
+            "f.collector=?",
+            `f.platform IN (${boards.map(() => "?").join(",")})`,
+          ];
+          args.push(user, ...boards);
           extra = ",f.reason,f.screening,f.check_started";
         } else if (view === "seconded") {
           if (!me) return send({ items: [], me });
@@ -117,7 +120,9 @@ export const onRequest: PagesFunction<Env> = async ({
           conditions.push("f.featured>0");
           order = "f.featured DESC,f.id";
         }
-        if (board && boards.some((b) => b === board)) {
+        if (board) {
+          if (!boards.some((b) => b === board))
+            return send({ items: [], me, more: false });
           conditions.push("f.platform=?");
           args.push(board);
         }

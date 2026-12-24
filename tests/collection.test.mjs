@@ -26,12 +26,14 @@ test("The snapshot matches every published opening find", () => {
     .prepare("SELECT * FROM finds WHERE status='published'")
     .all();
   const json = JSON.parse(readFileSync("public/opening.json", "utf8"));
-  assert.equal(json.length, 104);
+  assert.equal(json.length, 87);
   assert.equal(records.length, json.length);
   for (const platform of boards)
     assert.equal(
       records.filter((i) => i.platform === platform).length,
-      ["Twitter", "Reddit"].includes(platform) ? 12 : 20,
+      { Twitter: 12, Instagram: 35, YouTube: 20, "Stack Exchange": 20 }[
+        platform
+      ],
     );
   for (const row of records) {
     assert.equal(parseSource(row.url).key, row.source);
@@ -119,57 +121,87 @@ test("Launch mode rotates every platform at midnight UTC and hides small counts"
 test("Published totals follow imports, status changes, removals and deletes", () => {
   const db = collection();
   const total = () => db.prepare("SELECT total FROM archive_total").get().total;
-  assert.equal(total(), 104);
+  assert.equal(total(), 87);
   db.exec("UPDATE finds SET status='removed' WHERE id='candles'");
-  assert.equal(total(), 103);
+  assert.equal(total(), 86);
   db.exec("UPDATE finds SET status='published' WHERE id='candles'");
   db.exec("UPDATE finds SET status='published' WHERE id='candles'");
-  assert.equal(total(), 104);
+  assert.equal(total(), 87);
   db.exec("CREATE TEMP TABLE saved AS SELECT * FROM finds WHERE id='candles'");
   db.exec("DELETE FROM finds WHERE id='candles'");
-  assert.equal(total(), 103);
+  assert.equal(total(), 86);
   db.exec("INSERT INTO finds SELECT * FROM saved");
-  assert.equal(total(), 104);
+  assert.equal(total(), 87);
   db.close();
 });
 
-test("The Reddit and X refresh retires old selections and keeps the original four", () => {
+test("Retired platforms leave no public finds or awards", () => {
   const db = collection();
-  const live = db
+  assert.deepEqual(boards, [
+    "Twitter",
+    "Instagram",
+    "YouTube",
+    "Stack Exchange",
+  ]);
+  const retired = db
+    .prepare("SELECT status FROM finds WHERE platform IN ('Reddit','TikTok')")
+    .all();
+  assert(
+    retired.length > 0 && retired.every((row) => row.status === "removed"),
+  );
+  assert.deepEqual(
+    db
+      .prepare(
+        "SELECT id FROM finds WHERE status='published' AND award IS NOT NULL ORDER BY id",
+      )
+      .all()
+      .map((row) => row.id),
+    ["candles", "egg"],
+  );
+  db.close();
+});
+
+test("The Instagram expansion preserves the originals and uses verified new links", () => {
+  const db = collection();
+  const picks = db
     .prepare(
-      "SELECT id,source,award,demo_seconds FROM finds WHERE platform IN ('Reddit','Twitter') AND status='published'",
+      "SELECT * FROM finds WHERE status='published' AND id LIKE 'collection-ig-odd-%'",
     )
     .all();
-  const keep = ["candles", "everything", "kevin", "potato"];
+  assert.equal(picks.length, 15);
+  assert.equal(new Set(picks.map((row) => row.creator)).size, 8);
+  assert(
+    picks.every(
+      (row) =>
+        row.platform === "Instagram" &&
+        row.demo_seconds === 0 &&
+        row.evidence.includes("https://") &&
+        parseSource(row.url).embed === row.url + "embed/",
+    ),
+  );
+  db.close();
+});
+
+test("Twitter keeps its two founding finds and the latest ten selections", () => {
+  const db = collection();
+  const rows = db
+    .prepare(
+      "SELECT id,source FROM finds WHERE platform='Twitter' AND status='published'",
+    )
+    .all();
   assert.deepEqual(
-    live
-      .filter((row) => keep.includes(row.id))
+    rows
+      .filter((row) => !row.id.startsWith("collection-"))
       .map((row) => row.id)
       .sort(),
-    keep,
+    ["candles", "everything"],
   );
   assert.deepEqual(
-    live
-      .filter((row) => row.award)
-      .map((row) => row.id)
+    rows
+      .filter((row) => row.id.startsWith("collection-"))
+      .map((row) => row.source)
       .sort(),
-    ["candles", "potato"],
-  );
-  const additions = live.filter((row) => !keep.includes(row.id));
-  assert(additions.every((row) => row.demo_seconds === 0));
-  assert.deepEqual(
-    additions.map((row) => row.source).sort(),
     [
-      "r:ki6fnd",
-      "r:aqk9la",
-      "r:3im341",
-      "r:7jbzcf",
-      "r:bjd41e",
-      "r:bmazsz",
-      "r:rfwgmc",
-      "r:ca7bdz",
-      "r:v1tilh",
-      "rc:c7qyp13",
       "x:992289990083166210",
       "x:844308362070151168",
       "x:933938231472771072",
@@ -181,14 +213,6 @@ test("The Reddit and X refresh retires old selections and keeps the original fou
       "x:134787490526658561",
       "x:1082422165696335873",
     ].sort(),
-  );
-  assert.equal(
-    db
-      .prepare(
-        "SELECT count(*) n FROM finds WHERE collector='museum' AND status='removed' AND platform IN ('Reddit','Twitter')",
-      )
-      .get().n,
-    36,
   );
   db.close();
 });

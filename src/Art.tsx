@@ -1,18 +1,14 @@
 import {
   FaTwitter,
   FaInstagram,
-  FaRedditAlien,
   FaYoutube,
-  FaTiktok,
   FaStackExchange,
 } from "react-icons/fa";
 import type { Board, Find } from "../shared/archive";
 const brand = {
   Twitter: FaTwitter,
   Instagram: FaInstagram,
-  Reddit: FaRedditAlien,
   YouTube: FaYoutube,
-  TikTok: FaTiktok,
   "Stack Exchange": FaStackExchange,
 };
 export function Platform({ name }: { name: Board }) {
@@ -78,23 +74,6 @@ const art: Record<string, string[]> = {
     "..###wppppr###..",
     "..#oyyyyyyyyo#..",
     "...##########...",
-  ],
-  Potato: [
-    ".........####...",
-    ".......##yyyo#..",
-    "......#ywwyyoo#.",
-    ".....#ywwyoyyo#.",
-    "....#ywyyyyyoo#.",
-    "...#yyyoyyyyoz#.",
-    "..#yyoyyyyyyoz#.",
-    "..#yyyyyyoyooz#.",
-    ".#ywyyyoyyyozz#.",
-    ".#ywyyyyyyooz#..",
-    ".#yyyoyyyoozz#..",
-    ".#oyyyyyozzz#...",
-    "..#ooyoozzz#....",
-    "...#zzzzz##.....",
-    "....#####.......",
   ],
   Egg: [
     "......####......",

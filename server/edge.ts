@@ -5,7 +5,7 @@ function edge() {
     ?.default;
 }
 function epochKey(origin: string) {
-  return new Request(origin + "/api/_internal/v1/revision");
+  return new Request(origin + "/api/_internal/v2/revision");
 }
 // Rotate the local key on moderation, including all pages and summary variants.
 // Elsewhere, entries expire on their normal short TTL. The marker must live
@@ -40,7 +40,7 @@ export async function cachedPublic<T>(
   waitUntil: (task: Promise<unknown>) => void,
 ) {
   const key = new Request(
-    origin + "/api/_internal/v1/" + parts.map(encodeURIComponent).join("/"),
+    origin + "/api/_internal/v2/" + parts.map(encodeURIComponent).join("/"),
   );
   const cache = edge();
   try {

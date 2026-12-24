@@ -109,7 +109,6 @@ function issueFor(error: unknown) {
 
 async function pageMetadata(source: Source): Promise<Metadata> {
   const instagram = source.platform === "Instagram";
-  const reddit = source.platform === "Reddit";
   const response = await providerRequest(
     instagram ? source.embed! + "captioned/" : source.url,
     true,
@@ -138,20 +137,6 @@ async function pageMetadata(source: Source): Promise<Metadata> {
           meta.published ??= timestamp(el.getAttribute("datetime"));
         },
       });
-  } else if (reddit) {
-    const [kind, id] = source.key.split(":");
-    const comment = kind === "rc";
-    page.on(comment ? "shreddit-comment" : "shreddit-post", {
-      element(el) {
-        const fullname = el.getAttribute(comment ? "thingid" : "id");
-        if (fullname !== (comment ? "t1_" : "t3_") + id) return;
-        meta.accessible = true;
-        if (!comment) meta.title = excerpt(el.getAttribute("post-title"));
-        const name = el.getAttribute("author");
-        if (name && /^[\w-]{1,30}$/.test(name)) meta.creator = "u/" + name;
-        meta.published = timestamp(el.getAttribute("created"));
-      },
-    });
   } else {
     page
       .on('meta[property="og:url"]', {
@@ -187,7 +172,7 @@ async function pageMetadata(source: Source): Promise<Metadata> {
     meta.accessible = true;
     meta.embed = true;
   }
-  if (!reddit && !instagram) {
+  if (!instagram) {
     if (videoUrl !== source.url) return {};
     meta.accessible = !!(meta.creator || meta.published);
   }
@@ -200,7 +185,6 @@ type OEmbed = {
   url?: string;
   title?: string;
   html?: string;
-  embed_product_id?: string;
 };
 async function oEmbed(source: Source): Promise<Metadata> {
   const host =
@@ -224,23 +208,6 @@ async function oEmbed(source: Source): Promise<Metadata> {
     )?.[1];
     if (handle) data.creator = "@" + handle;
     data.title = excerpt(value.html.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1]);
-  } else if (source.platform === "Reddit") {
-    const name = creatorName(value.author_name);
-    if (name && /^[\w-]{1,30}$/.test(name)) data.creator = "u/" + name;
-    // The title of a comment embed belongs to its parent discussion.
-    if (!source.key.startsWith("rc:")) data.title = excerpt(value.title);
-    if (!data.creator) data.accessible = false;
-  } else if (source.platform === "TikTok") {
-    if (
-      value.embed_product_id &&
-      String(value.embed_product_id) !== source.key.slice(3)
-    )
-      return {};
-    const handle = value.author_url?.match(
-      /^https:\/\/(?:www\.)?tiktok\.com\/(@[\w.]+)\/?$/,
-    )?.[1];
-    if (handle) data.creator = handle;
-    data.title = excerpt(value.title);
   } else {
     data.creator = creatorName(value.author_name);
     data.title = excerpt(value.title);
@@ -278,7 +245,7 @@ export async function lookupMetadata(source: Source): Promise<Metadata> {
         issue:
           "The video page does not identify this commenter or the comment date.",
       };
-    if (source.platform === "Reddit" || source.platform === "YouTube") {
+    if (source.platform === "YouTube") {
       const [page, widget] = await Promise.allSettled([
         pageMetadata(source),
         oEmbed(source),

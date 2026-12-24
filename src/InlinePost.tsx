@@ -69,23 +69,18 @@ export function InlinePost({
       <span />
     </div>
   );
-  const fallback = (
-    <SourcePost key={item.url} item={item} view={view} loading={loading}>
-      {children}
-    </SourcePost>
-  );
   return (
     <div className="inlinePost" ref={box}>
       {!near ? (
         loading
       ) : view.kind === "frame" ? (
         <Frame key={view.url} item={item} url={view.url} loading={loading}>
-          {item.platform === "Reddit" || item.platform === "TikTok"
-            ? fallback
-            : children}
+          {children}
         </Frame>
       ) : (
-        fallback
+        <SourcePost key={item.url} item={item} view={view} loading={loading}>
+          {children}
+        </SourcePost>
       )}
     </div>
   );
@@ -105,7 +100,6 @@ function Frame({
   const [height, setHeight] = useState<number>();
   const [failed, setFailed] = useState(false);
   const youtube = item.platform === "YouTube";
-  const loadedTimer = useRef<number | undefined>(undefined);
   const src = youtube
     ? url +
       "?enablejsapi=1&hl=en&origin=" +
@@ -125,7 +119,6 @@ function Frame({
       : undefined;
     function stop() {
       window.clearTimeout(timer);
-      window.clearTimeout(loadedTimer.current);
       window.clearInterval(ping);
     }
     function message(e: MessageEvent) {
@@ -153,10 +146,6 @@ function Frame({
           if (data.type === "ERROR") setFailed(true);
           if (data.type === "MEASURE") size = Number(data.details?.height);
           break;
-        case "Reddit":
-          if (data.type === "error.embed") setFailed(true);
-          if (data.type === "resize.embed") size = Number(data.data);
-          break;
         case "YouTube":
           if (data.event === "onReady") {
             size = 0;
@@ -171,10 +160,6 @@ function Frame({
             );
           }
           if (data.event === "onError" || data.info?.errorCode) setFailed(true);
-          break;
-        case "TikTok":
-          if (data.type === "onPlayerReady") size = 560;
-          if (data.type === "onError") setFailed(true);
           break;
       }
       if (
@@ -206,16 +191,6 @@ function Frame({
         tabIndex={shown ? 0 : -1}
         src={src}
         onError={() => setFailed(true)}
-        onLoad={() => {
-          // Blocked Reddit frames can complete without sending resize.embed.
-          if (!shown && item.platform === "Reddit") {
-            window.clearTimeout(loadedTimer.current);
-            loadedTimer.current = window.setTimeout(
-              () => setFailed(true),
-              3000,
-            );
-          }
-        }}
         style={height ? { height } : undefined}
         sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation"
         allowFullScreen

@@ -78,6 +78,14 @@ function currentLocation() {
     url.hash = "archive";
     history.replaceState(null, "", url);
   }
+  if (
+    url.pathname === "/" &&
+    url.searchParams.has("platform") &&
+    !platformPaths.some((p) => p.slug === url.searchParams.get("platform"))
+  ) {
+    url.searchParams.delete("platform");
+    history.replaceState(null, "", url);
+  }
   return url.href;
 }
 
