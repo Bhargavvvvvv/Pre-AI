@@ -113,7 +113,7 @@ test("Embeds are derived from supported links, without a curator opt-in", () => 
   );
   const opening = JSON.parse(readFileSync("public/opening.json"));
   const views = opening.map(presentationFor);
-  assert.equal(views.filter((v) => v.kind === "frame").length, 99);
+  assert.equal(views.filter((v) => v.kind === "frame").length, 83);
   assert.equal(views.filter((v) => v.kind === "stills").length, 1);
   assert.equal(views.filter((v) => v.kind === "stack").length, 20);
 });

@@ -30,7 +30,7 @@ execFileSync(
   { stdio: "ignore" },
 );
 // Keep the interactive fixture small so each provider failure is deterministic.
-// The full 120-post collection is exercised in collection.test.mjs.
+// The full 104-post collection is exercised in collection.test.mjs.
 execFileSync(
   cli,
   [
@@ -853,9 +853,10 @@ try {
   );
   await page.goto(origin);
   await page.getByText(/Live archive paused/).waitFor();
-  await page.getByText("120 discoveries preserved", { exact: true }).waitFor();
+  await page.getByText("104 discoveries preserved", { exact: true }).waitFor();
   assert.equal(await page.locator(".card:first-child.dailyPick").count(), 1);
-  await checkPlatform("Twitter", 20);
+  await checkPlatform("Twitter", 12);
+  await checkPlatform("Reddit", 12);
   await checkPlatform("Instagram", 20);
   assert(await page.locator(".second").first().isDisabled());
   await click("Random find");

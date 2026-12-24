@@ -149,7 +149,12 @@ export function SourcePost({
   const subreddit = reddit && url.pathname.match(/^\/(r\/\w+)\//)?.[1];
   const comment = reddit && /\/comments\/\w+\/[^/]+\/\w+/.test(url.pathname);
   const author = data?.author || item.creator;
-  const body = data?.body || (reddit && !comment ? data?.title : item.title);
+  // Keep the original excerpt when the provider only returns its headline.
+  const body =
+    data?.body ||
+    (reddit && !comment && data?.title && !item.title.startsWith(data.title)
+      ? data.title
+      : item.title);
   if (!body) return children;
   return (
     <div className="sourcePost">

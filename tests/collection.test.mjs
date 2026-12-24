@@ -20,20 +20,23 @@ function collection() {
   return db;
 }
 
-test("The live seed and public snapshot have 20 distinct, sourced finds per platform", () => {
+test("The snapshot matches every published opening find", () => {
   const db = collection();
   const records = db
     .prepare("SELECT * FROM finds WHERE status='published'")
     .all();
   const json = JSON.parse(readFileSync("public/opening.json", "utf8"));
-  assert.equal(json.length, 120);
+  assert.equal(json.length, 104);
   assert.equal(records.length, json.length);
   for (const platform of boards)
-    assert.equal(records.filter((i) => i.platform === platform).length, 20);
+    assert.equal(
+      records.filter((i) => i.platform === platform).length,
+      ["Twitter", "Reddit"].includes(platform) ? 12 : 20,
+    );
   for (const row of records) {
     assert.equal(parseSource(row.url).key, row.source);
     assert(row.evidence && row.creator && row.title);
-    assert(row.demo_seconds > 0 && row.seconds === 0);
+    assert.equal(row.seconds, 0);
     checkDate(row.published);
     if (row.platform === "Stack Exchange")
       assert.match(row.source_license, /^[234]\.0$/);
@@ -116,16 +119,76 @@ test("Launch mode rotates every platform at midnight UTC and hides small counts"
 test("Published totals follow imports, status changes, removals and deletes", () => {
   const db = collection();
   const total = () => db.prepare("SELECT total FROM archive_total").get().total;
-  assert.equal(total(), 120);
+  assert.equal(total(), 104);
   db.exec("UPDATE finds SET status='removed' WHERE id='candles'");
-  assert.equal(total(), 119);
+  assert.equal(total(), 103);
   db.exec("UPDATE finds SET status='published' WHERE id='candles'");
   db.exec("UPDATE finds SET status='published' WHERE id='candles'");
-  assert.equal(total(), 120);
+  assert.equal(total(), 104);
   db.exec("CREATE TEMP TABLE saved AS SELECT * FROM finds WHERE id='candles'");
   db.exec("DELETE FROM finds WHERE id='candles'");
-  assert.equal(total(), 119);
+  assert.equal(total(), 103);
   db.exec("INSERT INTO finds SELECT * FROM saved");
-  assert.equal(total(), 120);
+  assert.equal(total(), 104);
+  db.close();
+});
+
+test("The Reddit and X refresh retires old selections and keeps the original four", () => {
+  const db = collection();
+  const live = db
+    .prepare(
+      "SELECT id,source,award,demo_seconds FROM finds WHERE platform IN ('Reddit','Twitter') AND status='published'",
+    )
+    .all();
+  const keep = ["candles", "everything", "kevin", "potato"];
+  assert.deepEqual(
+    live
+      .filter((row) => keep.includes(row.id))
+      .map((row) => row.id)
+      .sort(),
+    keep,
+  );
+  assert.deepEqual(
+    live
+      .filter((row) => row.award)
+      .map((row) => row.id)
+      .sort(),
+    ["candles", "potato"],
+  );
+  const additions = live.filter((row) => !keep.includes(row.id));
+  assert(additions.every((row) => row.demo_seconds === 0));
+  assert.deepEqual(
+    additions.map((row) => row.source).sort(),
+    [
+      "r:ki6fnd",
+      "r:aqk9la",
+      "r:3im341",
+      "r:7jbzcf",
+      "r:bjd41e",
+      "r:bmazsz",
+      "r:rfwgmc",
+      "r:ca7bdz",
+      "r:v1tilh",
+      "rc:c7qyp13",
+      "x:992289990083166210",
+      "x:844308362070151168",
+      "x:933938231472771072",
+      "x:361282749086175234",
+      "x:921103567771131904",
+      "x:1067110126123794432",
+      "x:1080665226410889217",
+      "x:329768040235413504",
+      "x:134787490526658561",
+      "x:1082422165696335873",
+    ].sort(),
+  );
+  assert.equal(
+    db
+      .prepare(
+        "SELECT count(*) n FROM finds WHERE collector='museum' AND status='removed' AND platform IN ('Reddit','Twitter')",
+      )
+      .get().n,
+    36,
+  );
   db.close();
 });
