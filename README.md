@@ -10,6 +10,8 @@
 - **Nominate** a post with just its link. The museum checks for duplicates and looks up the author and date before a curator reviews it.
 - **Second** a find once per Google account. With five votes, it qualifies for the Hall of Fame. A curator chooses the winners and awards each a pixel trophy and a title.
 
+The opening collection has **20 finds per platform**. Counts labeled *demo votes* are simulated. Only real seconds affect rankings and awards.
+
 ## Hall of Fame
 
 ![Pixel trophies for The Fiscal Irresponsibility Award, Outstanding Commitment to the Bit and Most Influential Breakfast](docs/hall-of-fame.png)
@@ -29,7 +31,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:8788](http://localhost:8788) to browse the nine opening finds. [Set up Google sign-in](docs/guide.md#google-sign-in) to submit, vote or report a post.
+Open [localhost:8788](http://localhost:8788) to browse 120 opening finds. [Set up Google sign-in](docs/guide.md#google-sign-in) to submit, vote or report a post.
 
 **Built with** React, TypeScript, Vite, Cloudflare Pages Functions and D1.
 

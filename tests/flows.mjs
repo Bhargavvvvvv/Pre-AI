@@ -29,6 +29,22 @@ execFileSync(
   ],
   { stdio: "ignore" },
 );
+// Keep the interactive fixture small so each provider failure is deterministic.
+// The full 120-post collection is exercised in collection.test.mjs.
+execFileSync(
+  cli,
+  [
+    "d1",
+    "execute",
+    "muhb-archive",
+    "--local",
+    "--persist-to",
+    folder,
+    "--command",
+    "UPDATE finds SET status='removed' WHERE id LIKE 'collection-%' AND collector='museum'",
+  ],
+  { stdio: "ignore" },
+);
 const server = spawn(
   resolve(cli),
   [
@@ -237,6 +253,16 @@ try {
   );
   await inlineTweet.waitFor();
   assert.equal((await inlineTweet.boundingBox()).height, 365);
+  assert.equal(await page.locator(".demoVotes").count(), 2);
+  assert.match(
+    await page.locator(".demoVotes").first().innerText(),
+    /^\d+ demo votes$/,
+  );
+  assert.equal(
+    (await request("review?view=eligible", null, 200, ownerSession)).data.items
+      .length,
+    0,
+  );
   assert.equal(
     await page.locator(".card:has(iframe.ready) .postMetadata").count(),
     0,
@@ -420,6 +446,7 @@ try {
   await review({ ...approve, published: "2022-11-30T19:38:38.420Z" });
   const published = (await request("finds?id=" + id)).data.items[0];
   assert.equal(published.title, approve.original);
+  assert.equal(published.demo_seconds, 0);
   assert.equal("note" in published, false);
   for (const key of ["screening", "check_note", "evidence", "check_started"])
     assert.equal(key in published, false);
@@ -721,8 +748,8 @@ try {
   );
   await page.goto(origin);
   await page.getByText(/Live archive paused/).waitFor();
-  await checkPlatform("Twitter", 2);
-  await checkPlatform("Instagram", 1);
+  await checkPlatform("Twitter", 20);
+  await checkPlatform("Instagram", 20);
   assert(await page.locator(".second").first().isDisabled());
   await click("Random find");
   await page.getByText("Open original").waitFor();

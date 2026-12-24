@@ -32,7 +32,11 @@ test("Opening collection covers all platforms, has eligible dates and round-trip
     const source = parseSource(f.url);
     assert.equal(f.platform, source.platform);
     assert.equal(parseSource(source.url).key, source.key);
-    if (source.timestamp) assert.equal(source.timestamp, f.published);
+    if (source.timestamp && f.platform === "TikTok") {
+      // The upload ID can precede TikTok's published createTime by seconds.
+      const lag = Date.parse(f.published) - Date.parse(source.timestamp);
+      assert(lag >= 0 && lag < 60000);
+    } else if (source.timestamp) assert.equal(source.timestamp, f.published);
   }
 });
 test("Duplicate links share a key, comments and parents stay separate", () => {
@@ -109,9 +113,9 @@ test("Embeds are derived from supported links, without a curator opt-in", () => 
   );
   const opening = JSON.parse(readFileSync("public/opening.json"));
   const views = opening.map(presentationFor);
-  assert.equal(views.filter((v) => v.kind === "frame").length, 7);
+  assert.equal(views.filter((v) => v.kind === "frame").length, 99);
   assert.equal(views.filter((v) => v.kind === "stills").length, 1);
-  assert.equal(views.filter((v) => v.kind === "stack").length, 1);
+  assert.equal(views.filter((v) => v.kind === "stack").length, 20);
 });
 test("Build Stack Exchange embeds for answers, questions and comments", () => {
   for (const [url, resource] of [

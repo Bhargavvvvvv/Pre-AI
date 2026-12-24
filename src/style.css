@@ -356,7 +356,7 @@ h1 span:after {
 .card:has(.post:hover) {
   transform: translateY(-3px);
 }
-.card .row small {
+.card .row small:not(.demoVotes) {
   font:
     13px "Space Mono",
     monospace;
@@ -447,6 +447,44 @@ footer button:hover,
 footer a:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
+}
+.voteCounts {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 4px;
+}
+.demoVotes {
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--muted);
+}
+.foot > .line {
+  flex-shrink: 0;
+  align-self: flex-start;
+}
+.card:has(.voteCounts) {
+  container-type: inline-size;
+}
+@container (max-width: 290px) {
+  .foot .second {
+    font-size: 13px;
+    gap: 3px;
+    padding: 7px 6px;
+  }
+  .foot .second span {
+    padding-left: 6px;
+    margin-left: 1px;
+  }
+  .foot .line {
+    gap: 0;
+  }
+  .foot .detailLink {
+    font-size: 13px;
+    gap: 3px;
+  }
 }
 .second {
   border: 1.6px solid;
@@ -729,7 +767,7 @@ dialog .toast {
   .card {
     padding: 18px;
   }
-  .card .row small {
+  .card .row small:not(.demoVotes) {
     font-size: 12px;
   }
   .annotation {
@@ -1280,7 +1318,6 @@ dialog .toast {
   .profileInfo {
     font-size: 15px;
   }
-  .card .foot,
   .actions {
     flex-wrap: wrap;
   }

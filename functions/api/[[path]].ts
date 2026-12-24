@@ -36,7 +36,7 @@ function checked<T>(fn: () => T) {
     throw new Problem((e as Error).message);
   }
 }
-const fields = `f.id, f.url, f.platform, f.creator, f.title, f.collector, f.published, f.status, f.featured, f.protected_music, f.seconds, f.award, f.trophy, c.name,
+const fields = `f.id, f.url, f.platform, f.creator, f.title, f.collector, f.published, f.status, f.featured, f.protected_music, f.seconds, f.demo_seconds, f.source_license, f.award, f.trophy, c.name,
  EXISTS(SELECT 1 FROM seconds WHERE find=f.id AND collector=?) AS voted`;
 const tables = " FROM finds f JOIN collectors c ON c.id=f.collector ";
 export const onRequest: PagesFunction<Env> = async ({
