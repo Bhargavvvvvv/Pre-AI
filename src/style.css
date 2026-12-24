@@ -86,7 +86,6 @@ small {
 nav,
 nav > a,
 nav > button,
-.navBoards > button,
 .btn,
 .icon,
 .brand,
@@ -128,8 +127,7 @@ nav {
 }
 nav > a,
 nav > button,
-.navBoards > button,
-.mobileBoards a {
+.mobileAccount a {
   gap: 7px;
   position: relative;
   font-size: 16px;
@@ -196,31 +194,8 @@ nav .active:hover:after {
   margin-left: 6px;
 }
 .burger,
-.mobileBoards {
+.mobileAccount {
   display: none;
-}
-.navBoards {
-  position: relative;
-}
-.boardMenu {
-  position: absolute;
-  background: var(--paper);
-  top: calc(100% + 10px);
-  left: -20px;
-  width: 210px;
-  border: var(--line);
-  border-radius: 10px;
-  padding: 8px;
-  box-shadow: 3px 4px var(--ink);
-}
-.boardMenu a {
-  display: block;
-  font-weight: 700;
-  padding: 8px 11px;
-  border-radius: 6px;
-}
-.boardMenu a:hover {
-  background: #ffe5ef;
 }
 .hero {
   background: #96d8ff url(/ruins.webp) center bottom / 100% 100% no-repeat;
@@ -468,7 +443,6 @@ h1 span:after {
 .textlink,
 nav > a:hover,
 nav > button:hover,
-.navBoards > button:hover,
 footer button:hover,
 footer a:hover {
   text-decoration: underline;
@@ -784,11 +758,10 @@ dialog .toast {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   nav,
-  .navBoards,
   .person {
     display: none;
   }
-  .mobileBoards,
+  .mobileAccount,
   .burger {
     display: flex;
   }
@@ -955,6 +928,11 @@ dialog .toast {
     max-width: 345px;
   }
 }
+@media (max-width: 360px) {
+  .picks .heading h2 svg {
+    display: none;
+  }
+}
 @media (max-width: 380px) {
   .logo {
     font-size: 27px;
@@ -1085,12 +1063,59 @@ dialog .toast {
   }
 }
 
+.feedTools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sortControl {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.sortControl > svg {
+  display: none;
+}
+.sortControl .order {
+  min-height: 39px;
+  padding: 7px 10px;
+  font-size: 14px;
+  background: #fffdf6;
+  border: var(--line);
+  border-radius: 8px;
+}
+.backToTop {
+  position: fixed;
+  bottom: calc(22px + env(safe-area-inset-bottom));
+  right: max(14px, 3vw);
+  z-index: 4;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
 .pickPlatforms {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--paper);
+  padding-top: 10px;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(max-content, 1.3fr);
-  margin: 0 0 26px;
+  margin: -10px 0 26px;
   border-bottom: 2px solid var(--ink);
   gap: 4px;
+}
+/* Cover the card shadows at the edges of the sticky tab bar. */
+.pickPlatforms::before {
+  content: "";
+  position: absolute;
+  inset: 0 -6px;
+  background: var(--paper);
+  z-index: -1;
+}
+.picks .card :focus {
+  scroll-margin-top: 76px;
 }
 .pickPlatforms button {
   display: flex;
@@ -1134,11 +1159,15 @@ dialog .toast {
   }
 }
 @media (max-width: 800px) {
+  .picks .card :focus {
+    scroll-margin-top: 152px;
+  }
   .pickPlatforms {
+    padding-bottom: 10px;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     border: 0;
     gap: 6px;
-    margin-bottom: 20px;
+    margin-bottom: 10px;
   }
   .pickPlatforms button {
     border: 1.5px solid var(--ink);
@@ -1152,6 +1181,43 @@ dialog .toast {
 @media (max-width: 720px) {
   .grid.inlinePicks:has(.card:nth-child(2):last-child) {
     grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 600px) {
+  .feedTools {
+    gap: 8px;
+  }
+  .sortControl {
+    width: 36px;
+    height: 36px;
+    justify-content: center;
+    border: var(--line);
+    border-radius: 8px;
+    background: #fffdf6;
+  }
+  .sortControl > svg {
+    display: block;
+  }
+  .sortControl .order {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    min-height: 100%;
+    height: 100%;
+    opacity: 0;
+    padding: 0;
+  }
+  .sortControl:focus-within {
+    outline: 3px solid #6b34c9;
+    outline-offset: 3px;
+  }
+  .feedTools .shuffle {
+    min-height: 36px;
+  }
+  .backToTop {
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    width: 40px;
+    height: 40px;
   }
 }
 @media (max-width: 540px) {
@@ -1206,34 +1272,7 @@ dialog .toast {
 .duplicate .btn {
   width: 100%;
 }
-.boardTabs a {
-  height: 100%;
-}
 @media (max-width: 720px) {
-  .boardTabs {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 7px;
-    margin: 0 0 23px;
-  }
-  .boardTabs > a {
-    grid-column: 1/-1;
-    min-height: 36px;
-  }
-  .boardTabs a {
-    justify-content: center;
-    text-align: center;
-    padding: 7px 3px;
-  }
-  .boardTabs .brand {
-    font-size: clamp(11px, 3vw, 15px);
-    gap: 4px;
-    line-height: 1.15;
-    white-space: normal;
-  }
-  .boardTabs .brand svg {
-    flex: none;
-  }
   .empty .emptySearch .btn {
     font-size: 13px;
     padding: 10px;
@@ -1249,16 +1288,6 @@ dialog .toast {
     padding: 24px 17px;
   }
 }
-@media (max-width: 500px) {
-  .boardTabs .brand {
-    flex-direction: column;
-  }
-  .boardTabs .brand svg {
-    height: 18px;
-    width: 18px;
-  }
-}
-
 :is(.inlinePicks, .publishedRecord) :is(.sourcePost, .photoPost) {
   margin-bottom: 14px;
 }
@@ -1515,7 +1544,7 @@ dialog .toast {
   background: transparent;
   height: 44px;
 }
-.mobileBoards > button {
+.mobileAccount > button {
   font-weight: 700;
   line-height: 2.2;
 }

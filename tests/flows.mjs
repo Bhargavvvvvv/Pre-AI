@@ -423,6 +423,13 @@ try {
   assert.equal("note" in published, false);
   for (const key of ["screening", "check_note", "evidence", "check_started"])
     assert.equal(key in published, false);
+  await page.goto(origin + "/?platform=reddit");
+  await page.locator('iframe.ready[title="Reddit post by Test"]').waitFor();
+  assert.equal(await page.locator(".inlinePicks .card").count(), 3);
+  await page.getByLabel("Sort posts").selectOption("featured");
+  await page
+    .locator('.card:last-child iframe.ready[title="Reddit post by Test"]')
+    .waitFor();
   await page.goto(origin + "/find/" + id);
   await page.locator('iframe.ready[title="Reddit post by Test"]').waitFor();
   await page.goto(origin + "/profile");
@@ -579,19 +586,20 @@ try {
   await click("Second 0");
   await page.locator(".second[aria-pressed=true]").waitFor();
   await click("Menu");
-  await page
-    .getByText("Boards", { exact: true })
-    .filter({ visible: true })
-    .click();
-  await page.locator(".tabs").getByText("Reddit").click();
+  assert.equal(await page.getByText("Boards", { exact: true }).count(), 0);
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  const platformTab = (name) =>
+    page
+      .locator(".pickPlatforms")
+      .getByRole("button", { name, exact: true })
+      .click();
+  await platformTab("Reddit");
   await page.getByText("u/NotKnowPotato", { exact: true }).waitFor();
   await page.locator(".inlinePicks .second[aria-pressed=true]").waitFor();
-  const boardTab = (name) =>
-    page.locator(".tabs").getByRole("link", { name, exact: true }).click();
-  await boardTab("Twitter");
+  await platformTab("Twitter");
   await inlineTweet.waitFor();
   await page.getByLabel("Sort posts").selectOption("old");
-  await page.waitForURL("**/boards/twitter?sort=old");
+  await page.waitForURL("**/?platform=twitter&sort=old");
   await page
     .locator(
       '.card:first-child iframe.ready[title="Twitter post by @Horse_ebooks"]',
@@ -600,31 +608,28 @@ try {
   assert.equal(await page.getByText("View find", { exact: true }).count(), 0);
   await page.locator(".card:first-child .second").click();
   await page.locator(".card:first-child .second[aria-pressed=true]").waitFor();
-  await boardTab("Instagram");
+  await platformTab("Instagram");
   await page
     .locator('iframe.ready[title="Instagram post by @world_record_egg"]')
     .waitFor();
-  await boardTab("YouTube");
+  await platformTab("YouTube");
   await page.locator('iframe.ready[title="YouTube post by jawed"]').waitFor();
   await secondVideo.waitFor();
-  await boardTab("Stack Exchange");
+  await platformTab("Stack Exchange");
   await page.locator(".inlinePicks .sourcePost").getByText("bobince").waitFor();
-  await boardTab("TikTok");
+  await platformTab("TikTok");
   await page
     .locator(".inlinePicks .photoPost")
     .getByText("@420doggface208")
     .waitFor();
-  await boardTab("All");
   assert.equal(await page.getByLabel("Sort posts").inputValue(), "old");
+  await page.goto(origin + "/boards/youtube?sort=old");
+  await page.waitForURL("**/?sort=old&platform=youtube#archive");
   await page
     .locator(".inlinePicks .card:first-child")
     .getByRole("button", { name: "Details for jawed" })
     .waitFor();
-  await page
-    .getByRole("button", { name: "Details for @dril" })
-    .scrollIntoViewIfNeeded();
-  await inlineTweet.waitFor();
-  assert.equal(await page.locator(".inlinePicks .foot a").count(), 9);
+  assert.equal(await page.locator(".inlinePicks .foot a").count(), 2);
   const sample = (await request("finds?id=zoo")).data.items[0];
   await page.route("**/api/finds**", (route) =>
     route.fulfill({
@@ -651,6 +656,65 @@ try {
   await page.locator('iframe.ready[title="TikTok post by @example"]').waitFor();
   await page.locator(".sourcePost").getByText("A preserved comment").waitFor();
   assert.equal(await page.locator(".card iframe").count(), 1);
+  await page.unroute("**/api/finds**");
+  // Exercise several pages without seeding fake entries into the real archive.
+  const offsets = [];
+  let refuseFirst = true;
+  await page.route("**/api/finds**", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const platform = params.get("board");
+    const offset = Number(params.get("offset"));
+    offsets.push([platform, offset]);
+    if (offset === 12 && refuseFirst) {
+      refuseFirst = false;
+      return route.fulfill({
+        status: 503,
+        json: { error: "Couldn’t load more posts." },
+      });
+    }
+    const items = Array.from({ length: offset === 24 ? 1 : 12 }, (_, i) => ({
+      ...published,
+      id: platform + "-" + (offset + i),
+      creator: platform + "-" + (offset + i),
+      platform,
+      protected_music: true,
+    }));
+    return route.fulfill({ json: { items, me: null, more: offset < 24 } });
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(origin + "/?platform=reddit");
+  const cards = page.locator(".inlinePicks .card");
+  const bottom = () =>
+    page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await cards.nth(11).waitFor();
+  await bottom();
+  await click("Try again");
+  await cards.nth(23).waitFor();
+  await bottom();
+  await cards.nth(24).waitFor();
+  assert.equal(await cards.count(), 25);
+  assert.deepEqual(offsets, [
+    ["Reddit", 0],
+    ["Reddit", 12],
+    ["Reddit", 12],
+    ["Reddit", 24],
+  ]);
+  assert.equal((await page.locator(".pickPlatforms").boundingBox()).y, 0);
+  assert.equal(
+    await page.getByRole("button", { name: "Load more" }).count(),
+    0,
+  );
+  await platformTab("Twitter");
+  await page
+    .getByRole("button", { name: "Details for Twitter-0", exact: true })
+    .waitFor();
+  assert.equal(await cards.count(), 12);
+  assert((await cards.first().boundingBox()).y < 400);
+  await bottom();
+  await cards.nth(23).waitFor();
+  await click("Back to top");
+  await page.waitForFunction(() => window.scrollY === 0);
+  assert.equal(await cards.count(), 24);
   await page.unroute("**/api/finds**");
   await page.route("**/api/finds**", (route) =>
     route.fulfill({ status: 503, body: "Temporary outage" }),

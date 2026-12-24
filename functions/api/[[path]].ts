@@ -126,6 +126,8 @@ export const onRequest: PagesFunction<Env> = async ({
             args.push(q);
           }
         }
+        if (!admin && p.get("sort") === "featured")
+          order = "f.featured DESC,f.created DESC,f.id";
         if (p.get("sort") === "top")
           order = "f.seconds DESC,f.created DESC,f.id";
         if (p.get("sort") === "old") order = "f.published ASC,f.id";

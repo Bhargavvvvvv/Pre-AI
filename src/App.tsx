@@ -8,10 +8,10 @@ import {
 import { createRoot } from "react-dom/client";
 import {
   Ellipsis,
-  ArrowRight,
+  ArrowUp,
   ArrowUpRight,
   ArrowBigUp,
-  ChevronDown,
+  ArrowDownWideNarrow,
   Search,
   UserRound,
   Plus,
@@ -61,8 +61,56 @@ type Modal =
 const title = "Museum of Unsupervised Human Brains";
 const platformPaths = boards.map((name) => {
   const slug = name.toLowerCase().replace(" ", "-");
-  return { name, slug, path: "/boards/" + slug };
+  return { name, slug, path: "/?platform=" + slug + "#archive" };
 });
+// Preserve links shared before platform feeds moved to the homepage.
+function currentLocation() {
+  const url = new URL(window.location.href);
+  const [, page, slug] = url.pathname.split("/");
+  if (page === "boards") {
+    url.pathname = "/";
+    if (platformPaths.some((p) => p.slug === slug))
+      url.searchParams.set("platform", slug);
+    url.hash = "archive";
+    history.replaceState(null, "", url);
+  }
+  return url.href;
+}
+
+function BackToTop() {
+  const [visible, show] = useState(false);
+  useEffect(() => {
+    const update = () => show(window.scrollY > window.innerHeight);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+  return visible ? (
+    <button
+      className="btn pink backToTop"
+      aria-label="Back to top"
+      title="Back to top"
+      onClick={() => {
+        document
+          .querySelector<HTMLElement>(".logo")
+          ?.focus({ preventScroll: true });
+        window.scrollTo({
+          top: 0,
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)")
+            .matches
+            ? "instant"
+            : "smooth",
+        });
+      }}
+    >
+      <ArrowUp size={22} strokeWidth={2.5} />
+    </button>
+  ) : null;
+}
 function Tweet({ open }: { open: () => void }) {
   return (
     <div className="tweetWrap">
@@ -142,7 +190,11 @@ function PostMetadata({ item }: { item: Find }) {
 }
 function App() {
   const [paging, setPaging] = useState(false);
-  const [location, locate] = useState(window.location.href),
+  const [pageFailed, setPageFailed] = useState(false);
+  const nextPage = useRef<HTMLButtonElement>(null);
+  const pageRequest = useRef<AbortController | null>(null);
+  const archive = useRef<HTMLElement>(null);
+  const [location, locate] = useState(currentLocation),
     [menu, setMenu] = useState(""),
     [modal, show] = useState<Modal>(),
     [intent, setIntent] = useState<Intent>("account"),
@@ -157,11 +209,10 @@ function App() {
     [page = "", id = ""] = url.pathname.slice(1).split("/"),
     home = page === "",
     params = url.searchParams;
-  const picksPlatform =
+  const activePlatform =
     platformPaths.find(({ slug }) => slug === params.get("platform")) ??
     platformPaths[0];
-  const board = platformPaths.find(({ slug }) => slug === id)?.name,
-    view = params.get("view") || "pending",
+  const view = params.get("view") || "pending",
     sort = params.get("sort") || "new",
     q = params.get("q") || "";
   const { items, me, offline } = data;
@@ -173,7 +224,7 @@ function App() {
   const header = useRef<HTMLElement>(null);
   const sessionChannel = useRef<BroadcastChannel | null>(null);
   const sectionTitle = home
-    ? "Curator’s Picks"
+    ? "The Archive"
     : hall
       ? "Hall of Fame"
       : mine
@@ -190,7 +241,7 @@ function App() {
                   : "Page not found"
               : detail
                 ? "Find"
-                : board || "All boards";
+                : "The Archive";
   const canReview = isAdmin && me?.curator === true;
   function loadListing(params: URLSearchParams, signal?: AbortSignal) {
     return list(params, { review: isAdmin, signal });
@@ -206,13 +257,18 @@ function App() {
     history.pushState(null, "", path);
     close();
     locate(window.location.href);
-    window.scrollTo(0, 0);
+    if (!path.endsWith("#archive")) window.scrollTo(0, 0);
     if (window.location.href === location) reload();
   }
-  function choosePicks(slug: string) {
-    if (slug === picksPlatform.slug) return;
-    history.pushState(null, "", "/?platform=" + slug);
-    load(true);
+  function chooseFeed(slug: string, order: string) {
+    if (slug === activePlatform.slug && order === sort) return;
+    const search = new URLSearchParams({ platform: slug });
+    if (order !== "new") search.set("sort", order);
+    // Keep the hero in place for a visitor near the top. Deep in a feed,
+    // start the next platform at its first post, with the controls in view.
+    if ((archive.current?.getBoundingClientRect().top ?? 0) < 0)
+      archive.current?.scrollIntoView();
+    history.pushState(null, "", "/?" + search);
     locate(window.location.href);
   }
   function popup(value: Modal) {
@@ -281,7 +337,7 @@ function App() {
   useEffect(() => {
     const back = () => {
       close();
-      locate(window.location.href);
+      locate(currentLocation());
     };
     const outside = (e: PointerEvent) => {
       if (!header.current?.contains(e.target as Node)) setMenu("");
@@ -306,11 +362,10 @@ function App() {
   }, [toast]);
   function filters() {
     const p = new URLSearchParams();
-    if (home || hall || mine || isAdmin)
-      p.set("view", home ? "picks" : hall ? "hall" : mine ? "mine" : view);
+    if (hall || mine || isAdmin)
+      p.set("view", hall ? "hall" : mine ? "mine" : view);
     if (seconded) p.set("view", "seconded");
-    if (home) p.set("board", picksPlatform.name);
-    if (page === "boards" && board) p.set("board", board);
+    if (home) p.set("board", activePlatform.name);
     if (page === "collector") p.set("collector", id);
     if (detail) p.set("id", id);
     if (page === "search" && q) p.set("q", q);
@@ -327,6 +382,9 @@ function App() {
     const controller = new AbortController();
     const { signal } = controller;
     set({ items: [], me: null });
+    setPaging(false);
+    setPageFailed(false);
+    if (home && url.hash === "#archive") archive.current?.scrollIntoView();
     fail("");
     load(true);
     loadListing(filters(), signal)
@@ -344,6 +402,8 @@ function App() {
       });
     return () => {
       controller.abort();
+      pageRequest.current?.abort();
+      pageRequest.current = null;
     };
   }, [location, epoch]);
   // Refresh only in-flight nominations. Keep the rest of the queue mounted
@@ -387,28 +447,62 @@ function App() {
     };
   }, [items, location]);
   async function more() {
+    if (pageRequest.current || !data.more || loading) return;
+    const request = new AbortController();
+    pageRequest.current = request;
     setPaging(true);
+    setPageFailed(false);
     const p = filters();
     p.set("offset", String(items.length));
     try {
-      const r = await loadListing(p);
-      if (window.location.href === location)
-        set((current) => {
-          const seen = new Set(current.items.map((i) => i.id));
-          return {
-            ...r,
-            items: [
-              ...current.items,
-              ...r.items.filter((i) => !seen.has(i.id)),
-            ],
-          };
-        });
+      const r = await loadListing(p, request.signal);
+      if (request.signal.aborted || window.location.href !== location) return;
+      set((current) => {
+        const seen = new Set(current.items.map((i) => i.id));
+        const added = r.items.filter((i) => !seen.has(i.id));
+        return {
+          ...r,
+          items: [...current.items, ...added],
+          more: !!r.more && added.length > 0,
+        };
+      });
     } catch (e) {
-      tell((e as Error).message);
+      if (!request.signal.aborted) {
+        setPageFailed(true);
+        tell((e as Error).message);
+      }
     } finally {
-      setPaging(false);
+      if (pageRequest.current === request) {
+        pageRequest.current = null;
+        setPaging(false);
+      }
     }
   }
+  useEffect(() => {
+    const target = nextPage.current;
+    if (
+      !home ||
+      !target ||
+      loading ||
+      paging ||
+      pageFailed ||
+      !data.more ||
+      !window.IntersectionObserver
+    )
+      return;
+    let active = true;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (active && entry.isIntersecting) void more();
+      },
+      { rootMargin: "0px 0px 600px" },
+    );
+    observer.observe(target);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [location, loading, paging, pageFailed, data.more, items.length]);
   useEffect(() => {
     if (modal === "find" && selected) {
       const current = items.find((i) => i.id === selected.id);
@@ -594,14 +688,6 @@ function App() {
       </div>
     );
   }
-  const boardsMenu = (
-    <div id="board-menu" className="boardMenu">
-      {link("/boards", "All boards")}
-      {platformPaths.map(({ name, path }) => (
-        <div key={name}>{link(path, <Platform name={name} />)}</div>
-      ))}
-    </div>
-  );
   const entry = (
     <button
       className="btn pink submit"
@@ -629,18 +715,6 @@ function App() {
             className={menu === "mobile" ? "shown" : ""}
           >
             {link("/", "Home", home ? "active" : "")}
-            <div className="navBoards">
-              <button
-                onClick={() => setMenu(menu === "boards" ? "" : "boards")}
-                aria-controls="board-menu"
-                aria-expanded={menu === "boards"}
-                className={page === "boards" ? "active" : ""}
-              >
-                Boards <ChevronDown size={16} />
-              </button>
-              {menu === "boards" && boardsMenu}
-            </div>
-            <div className="mobileBoards">{link("/boards", "Boards")}</div>
             {link(
               "/hall-of-fame",
               <>
@@ -651,7 +725,7 @@ function App() {
             <button onClick={() => popup("about")}>About</button>
             {me?.curator &&
               link("/review", "Curator desk", isAdmin ? "active" : "")}
-            <div className="mobileBoards">
+            <div className="mobileAccount">
               {me ? (
                 link("/profile", "My collection")
               ) : (
@@ -696,15 +770,19 @@ function App() {
       </header>
       <main>
         {home && <Hero open={() => popup("announcement")} />}
-        <section className={"wrap " + (home ? "picks" : "inner")}>
+        <section
+          ref={archive}
+          id={home ? "archive" : undefined}
+          className={"wrap " + (home ? "picks" : "inner")}
+        >
           {detail ? (
             link(
               items[0]
                 ? platformPaths.find((p) => p.name === items[0].platform)
-                    ?.path || "/boards"
-                : "/boards",
+                    ?.path || "/#archive"
+                : "/#archive",
               <>
-                <ArrowLeft size={17} /> {items[0]?.platform || "All boards"}
+                <ArrowLeft size={17} /> {items[0]?.platform || "The archive"}
               </>,
               "detailLink",
             )
@@ -716,25 +794,32 @@ function App() {
                 {sectionTitle}
               </h2>
               {home ? (
-                <button
-                  className="btn shuffle"
-                  disabled={loading || !items.length}
-                  onClick={random}
-                >
-                  <Shuffle size={17} />
-                  Random find
-                </button>
-              ) : page === "boards" ? (
-                <select
-                  className="order"
-                  aria-label="Sort posts"
-                  value={sort}
-                  onChange={(e) => go(url.pathname + "?sort=" + e.target.value)}
-                >
-                  <option value="new">Newest finds</option>
-                  <option value="top">Most seconded</option>
-                  <option value="old">Oldest posts</option>
-                </select>
+                <div className="feedTools">
+                  <div className="sortControl">
+                    <ArrowDownWideNarrow size={18} aria-hidden="true" />
+                    <select
+                      className="order"
+                      aria-label="Sort posts"
+                      value={sort}
+                      onChange={(e) =>
+                        chooseFeed(activePlatform.slug, e.target.value)
+                      }
+                    >
+                      <option value="new">Newest finds</option>
+                      <option value="featured">Featured first</option>
+                      <option value="top">Most seconded</option>
+                      <option value="old">Oldest posts</option>
+                    </select>
+                  </div>
+                  <button
+                    className="btn shuffle"
+                    disabled={loading || !items.length}
+                    onClick={random}
+                  >
+                    <Shuffle size={17} />
+                    Random find
+                  </button>
+                </div>
               ) : mine && me ? (
                 <button className="btn" onClick={() => popup("profile")}>
                   Edit name
@@ -746,34 +831,16 @@ function App() {
             <div
               className="pickPlatforms"
               role="group"
-              aria-label="Filter picks by platform"
+              aria-label="Filter posts by platform"
             >
               {platformPaths.map(({ name, slug }) => (
                 <button
                   key={slug}
-                  aria-pressed={slug === picksPlatform.slug}
-                  onClick={() => choosePicks(slug)}
+                  aria-pressed={slug === activePlatform.slug}
+                  onClick={() => chooseFeed(slug, sort)}
                 >
                   <Platform name={name} />
                 </button>
-              ))}
-            </div>
-          )}
-          {page === "boards" && (
-            <div className="tabs boardTabs">
-              {link(
-                sort === "new" ? "/boards" : "/boards?sort=" + sort,
-                "All",
-                !board ? "chosen" : "",
-              )}
-              {platformPaths.map(({ name, path }) => (
-                <span key={path}>
-                  {link(
-                    sort === "new" ? path : path + "?sort=" + sort,
-                    <Platform name={name} />,
-                    name === board ? "chosen" : "",
-                  )}
-                </span>
               ))}
             </div>
           )}
@@ -872,7 +939,7 @@ function App() {
               </h3>
               {!isAdmin &&
                 (detail || seconded ? (
-                  link("/boards", "Explore all boards", "btn")
+                  link("/#archive", "Explore the archive", "btn")
                 ) : page === "search" && q ? (
                   <div className="line emptySearch">
                     {link("/search", "Clear search", "btn")}
@@ -949,18 +1016,16 @@ function App() {
             <Picks>{items.map(card)}</Picks>
           )}
           {data.more && !loading && (
-            <button className="btn more" disabled={paging} onClick={more}>
-              {paging ? "Loading…" : "Load more"}
+            <button
+              ref={nextPage}
+              className="btn more"
+              disabled={paging}
+              onClick={more}
+            >
+              {paging ? "Loading…" : pageFailed ? "Try again" : "Load more"}
             </button>
           )}
-          {home &&
-            link(
-              picksPlatform.path,
-              <>
-                Explore the {picksPlatform.name} board <ArrowRight size={17} />
-              </>,
-              "btn more",
-            )}
+          {home && <BackToTop />}
         </section>
       </main>
       <footer>
@@ -1019,8 +1084,8 @@ function App() {
                 correction or ask for removal. Previews connect to the original
                 platform as you scroll.
               </p>
-              <button className="btn pink" onClick={() => go("/boards")}>
-                Explore the boards <ChevronRight size={18} />
+              <button className="btn pink" onClick={() => go("/#archive")}>
+                Explore the archive <ChevronRight size={18} />
               </button>
             </div>
           ) : modal === "find" ? (
