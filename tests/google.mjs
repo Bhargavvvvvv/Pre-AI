@@ -51,6 +51,16 @@ export async function testProject(folder) {
     const network=globalThis.fetch;
     globalThis.fetch=async (input,init)=>{
       if(String(input)==="https://www.googleapis.com/oauth2/v3/certs")return Response.json({keys:[${JSON.stringify(jwk)}]});
+      if(["TestPost","SmallPost"].some(id => String(input)==="https://www.instagram.com/p/"+id+"/embed/captioned/")){
+        const head = '<a class="Username" href="https://www.instagram.com/example/">Example</a><time datetime="2019-01-01"></time>';
+        return new Response(new ReadableStream({
+          start(controller){
+            controller.enqueue(new TextEncoder().encode(head));
+            if(String(input).includes("/TestPost/")) controller.enqueue(new Uint8Array(2 * 1024 * 1024));
+            controller.close();
+          }
+        }), {headers: {"Content-Type":"text/html"}});
+      }
       if(String(input).startsWith("https://"))return new Response("",{status:403});
       return network(input,init);
     };

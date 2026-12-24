@@ -35,3 +35,5 @@ Open [localhost:8788](http://localhost:8788) to browse 95 opening finds. [Set up
 **Built with** React, TypeScript, Vite, Cloudflare Pages Functions and D1.
 
 [Curator guide](docs/guide.md#curation) · [Tests](docs/guide.md#tests) · [Cloudflare deployment](docs/guide.md#cloudflare-deployment) · [Credits](docs/guide.md#file-guide-and-credits)
+
+[Threat model](THREAT-MODEL.md) · [Security and recovery procedures](docs/security-operations.md)

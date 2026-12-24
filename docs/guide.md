@@ -20,6 +20,8 @@ Open [the museum](http://localhost:8788) and sign in with Google. The [curator d
 
 ## Google sign-in
 
+Use separate web clients for development and production. See [security operations](security-operations.md) for the approved origins, access changes, account deletion and recovery. The [threat model](../THREAT-MODEL.md) lists the controls to preserve when changing the application.
+
 Browsing, search, shared links and public collector pages are open. Submitting, seconding, withdrawing a second, reporting and editing a collector name require a signed-in session. Without a configured web client, browsing remains available and sign-in is disabled.
 
 1. In [Google Auth Platform](https://console.cloud.google.com/auth/clients), select or create a project. Complete the branding and audience setup. For an app in testing, add the intended test accounts if prompted.
@@ -42,6 +44,8 @@ With `launchMode` enabled in `shared/archive.ts`, the homepage shows the total n
 Public totals below five are hidden, including when someone withdraws a vote. Collectors still see **Seconded** on their own votes. Moderation uses exact counts. To end launch mode, set `launchMode` to `false`, rebuild and redeploy. The default sort returns to newest first and positive counts are visible immediately. All votes and curator selections are retained.
 
 ## Curation
+
+Each metadata response is limited to 256 KiB for JSON or 2 MiB for HTML. If a response exceeds its limit, check the original manually in **Needs verification**. JSON forms are limited to 8 KiB.
 
 - The opening collection has 95 finds, with 35 from Instagram, 20 from Twitter, 20 from YouTube and 20 from Stack Exchange. Two have curator awards. Only votes from signed-in collectors count toward rankings and awards. Each record links to its original. The museum’s own nominations are credited to Museum curators.
 - [Sam Altman’s announcement](https://x.com/sama/status/1598038815599661056) is the exclusive upper bound. The server checks UTC values before accepting dates. The database also enforces a published-date constraint. A date without a time works through November 29, 2022. On November 30 use a full UTC timestamp such as `2022-11-30T19:38:38.420Z`. The next millisecond is too late.

@@ -141,6 +141,26 @@ try {
     await request(route, {}, 401, "muhb=00000000-0000-0000-0000-000000000000");
   }
   const attempt = await request("auth/start", {});
+  for (const [headers, payload, expected] of [
+    [{ Origin: "https://other.example" }, "{}", 403],
+    [{ "Content-Type": "text/plain" }, "{}", 403],
+    [{}, "{", 400],
+    [{}, "[]", 400],
+    [{}, JSON.stringify({ text: "é".repeat(4096) }), 413],
+  ]) {
+    const response = await fetch(origin + "/api/auth/start", {
+      method: "POST",
+      headers: {
+        Origin: origin,
+        "Content-Type": "application/json",
+        ...headers,
+      },
+      body: payload,
+    });
+    assert.equal(response.status, expected);
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(response.headers.get("Set-Cookie"), null);
+  }
   const fresh = {
     credential: await credential(attempt.data.nonce, "api-collector"),
   };
@@ -409,7 +429,8 @@ try {
   };
   const flagged = await waitForScreening(id);
   assert.equal(flagged.screening, "verify");
-  assert(flagged.check_note);
+  assert.match(flagged.check_note, /too large/);
+  assert.equal(flagged.evidence, null);
   assert.match(
     (await request("submit", { url: flagged.url }, 409, authenticated)).data
       .error,
@@ -518,9 +539,17 @@ try {
   let lastVoter;
   for (let i = 1; i <= 5; i++) {
     lastVoter = (await login("voter-" + i)).cookie;
-    const cast = await request("vote", { id, on: true }, 200, lastVoter);
-    assert.equal(cast.data.seconds, i === 5 ? 5 : null);
-    assert.equal(cast.data.voted, 1);
+    // At the public threshold, two simultaneous requests from separate
+    // sessions of the same identity must still create exactly one vote.
+    const voters = [lastVoter];
+    if (i === 5) voters.push((await login("voter-5")).cookie);
+    const casts = await Promise.all(
+      voters.map((session) => request("vote", { id, on: true }, 200, session)),
+    );
+    for (const cast of casts) {
+      assert.equal(cast.data.seconds, i === 5 ? 5 : null);
+      assert.equal(cast.data.voted, 1);
+    }
     const record = (await request("finds?id=" + id)).data.items[0];
     assert.equal(record.seconds, i === 5 ? 5 : null);
     if (i === 4) await review(award, 409);
@@ -930,6 +959,17 @@ try {
     .data.items[0];
   assert.equal(rejected.status, "rejected");
   assert(rejected.reason);
+  const small = await request(
+    "submit",
+    { url: "https://www.instagram.com/p/SmallPost/" },
+    201,
+    authenticated,
+  );
+  const screened = await waitForScreening(small.data.id);
+  assert.equal(screened.screening, "ready");
+  assert.equal(screened.creator, "@example");
+  assert.equal(screened.status, "pending");
+  assert.equal(screened.published, "2019-01-01");
   // Two collectors on the same connection have independent hourly limits.
   // Repeat withdrawals in the disposable D1 fixture so no votes accumulate.
   const limited = (await login("rate-limit-collector")).cookie;

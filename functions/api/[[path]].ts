@@ -7,6 +7,7 @@ import {
 } from "../../server/feed";
 import { screen } from "../../server/screening";
 import { linkMetadata } from "../../server/metadata";
+import { BodyTooLarge, readJson, formLimit } from "../../shared/body";
 import {
   boards,
   checkDate,
@@ -215,13 +216,16 @@ export const onRequest: PagesFunction<Env> = async ({
       "Use the museum website to make changes.",
       403,
     );
-    required(
-      Number(req.headers.get("Content-Length") || Infinity) <= 8192,
-      "This submission is too long.",
-      413,
+    const body = await readJson<Record<string, unknown>>(req, formLimit).catch(
+      (error) => {
+        if (error instanceof BodyTooLarge) throw error;
+        return null;
+      },
     );
-    const body = await req.json<Record<string, unknown>>().catch(() => null);
-    required(body && typeof body === "object", "Invalid form.");
+    required(
+      body && typeof body === "object" && !Array.isArray(body),
+      "Invalid form.",
+    );
     const field = (k: string, max = 80, min = 1) => {
       const s = typeof body[k] === "string" ? body[k].trim() : "";
       required(
@@ -508,6 +512,8 @@ export const onRequest: PagesFunction<Env> = async ({
     }
     throw new Problem("Page not found.", 404);
   } catch (e) {
+    if (e instanceof BodyTooLarge)
+      return send({ error: "This submission is too long." }, 413);
     if (e instanceof AuthError) return send({ error: e.message }, e.status);
     if (e instanceof Problem)
       return send({ error: e.message, existing: e.existing }, e.status);

@@ -1,3 +1,4 @@
+import { collection, databaseBinding } from "./database.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assess, screen } from "../server/screening.ts";
@@ -91,5 +92,42 @@ test("Match the returned tweet ID, replace a forged handle and store plain words
   assert.equal(
     assess(source, await lookupMetadata(source)).screening,
     "verify",
+  );
+});
+
+test("Late screening cannot replace a curator decision or a newer attempt", async (t) => {
+  const db = collection();
+  t.after(() => db.close());
+  const binding = databaseBinding(db);
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      items: [
+        {
+          creation_date: 1483228800,
+          owner: { display_name: "Example" },
+          body: "Answer",
+        },
+      ],
+    }),
+  );
+  for (const [status, started] of [
+    ["rejected", 1],
+    ["pending", 2],
+  ]) {
+    db.prepare(
+      "UPDATE finds SET status=?, screening='checking', check_started=?, check_note='preserve' WHERE id='regex'",
+    ).run(status, started);
+    const before = db.prepare("SELECT * FROM finds WHERE id='regex'").get();
+    await screen(binding, "regex", post.url, 1);
+    await screen(binding, "regex", "invalid", 1);
+    assert.deepEqual(
+      db.prepare("SELECT * FROM finds WHERE id='regex'").get(),
+      before,
+    );
+  }
+  await screen(binding, "regex", post.url, 2);
+  assert.equal(
+    db.prepare("SELECT screening FROM finds WHERE id='regex'").get().screening,
+    "ready",
   );
 });

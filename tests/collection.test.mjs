@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
-import { readFileSync, readdirSync } from "node:fs";
+import { collection } from "./database.mjs";
+import { readFileSync } from "node:fs";
 import {
   boards,
   parseSource,
@@ -10,15 +10,6 @@ import {
   utcDay,
   checkDate,
 } from "../shared/archive.ts";
-
-function collection() {
-  const db = new DatabaseSync(":memory:");
-  for (const file of readdirSync("migrations")
-    .filter((f) => f.endsWith(".sql"))
-    .sort())
-    db.exec(readFileSync("migrations/" + file, "utf8"));
-  return db;
-}
 
 test("The snapshot matches every published opening find", () => {
   const db = collection();
@@ -44,6 +35,30 @@ test("The snapshot matches every published opening find", () => {
       assert.match(row.source_license, /^[234]\.0$/);
     const item = json.find((i) => i.id === row.id);
     assert(item);
+    assert.deepEqual(
+      Object.keys(item).sort(),
+      [
+        "id",
+        "url",
+        "platform",
+        "creator",
+        "title",
+        "collector",
+        "published",
+        "status",
+        "featured",
+        "protected_music",
+        "seconds",
+        "source_license",
+        "award",
+        "trophy",
+        "name",
+        "voted",
+      ].sort(),
+    );
+    assert.equal(item.collector, "museum");
+    assert.equal(item.status, "published");
+    assert.equal(item.voted, 0);
     assert.equal("demo_seconds" in item, false);
     for (const field of [
       "url",

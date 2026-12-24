@@ -1,4 +1,10 @@
 import { decodeHTML } from "entities";
+import {
+  BodyTooLarge,
+  readBounded,
+  readJson,
+  metadataHtmlLimit,
+} from "../shared/body.ts";
 import { parseSource, stackEndpoint, type Source } from "../shared/archive.ts";
 
 export type Metadata = {
@@ -69,7 +75,7 @@ function timestamp(value: unknown) {
 
 // Callers construct provider URLs from parseSource's validated components.
 // Keep redirect targets, cookies and visitor credentials out of these requests.
-export async function providerRequest(url: string, html = false) {
+async function providerRequest(url: string, html = false) {
   const response = await fetch(url, {
     redirect: "manual",
     headers: {
@@ -97,6 +103,8 @@ class ProviderError extends Error {
   }
 }
 function issueFor(error: unknown) {
+  if (error instanceof BodyTooLarge)
+    return "Provider response too large. Check the original manually.";
   if (error instanceof ProviderError) {
     if ([404, 410].includes(error.status))
       return "The original could not be found.";
@@ -121,7 +129,8 @@ async function pageMetadata(source: Source): Promise<Metadata> {
     page
       .on(".Caption", {
         text(chunk) {
-          if (caption.length < 600) caption += chunk.text;
+          if (caption.length < 600)
+            caption += chunk.text.slice(0, 600 - caption.length);
         },
       })
       .on("a.Username", {
@@ -161,9 +170,11 @@ async function pageMetadata(source: Source): Promise<Metadata> {
       });
   }
   // Parse the HTML stream without retaining page content or loading media.
-  await page
-    .transform(response)
-    .body?.pipeTo(new WritableStream({ write() {} }));
+  await readBounded(response, metadataHtmlLimit, async (limited) => {
+    await page
+      .transform(limited)
+      .body?.pipeTo(new WritableStream({ write() {} }));
+  });
   if (instagram && meta.creator) {
     const handle = meta.creator.slice(1);
     meta.title = excerpt(
@@ -198,7 +209,7 @@ async function oEmbed(source: Source): Promise<Metadata> {
       encodeURIComponent(source.url) +
       (source.platform === "YouTube" ? "&format=json" : ""),
   );
-  const value = await response.json<OEmbed>();
+  const value = await readJson<OEmbed>(response);
   if (typeof value.html !== "string" || !value.html.trim()) return {};
   const data: Metadata = { embed: true, accessible: true };
   if (source.platform === "Twitter") {
@@ -221,14 +232,14 @@ export async function lookupMetadata(source: Source): Promise<Metadata> {
       const response = await providerRequest(
         stackEndpoint(source) + "&filter=withbody",
       );
-      const data = await response.json<{
+      const data = await readJson<{
         items: Array<{
           owner?: { display_name?: string };
           creation_date: number;
           body?: string;
           title?: string;
         }>;
-      }>();
+      }>(response);
       const item = data.items?.[0];
       if (!item) return { issue: "The original could not be found." };
       return {
@@ -250,6 +261,14 @@ export async function lookupMetadata(source: Source): Promise<Metadata> {
         pageMetadata(source),
         oEmbed(source),
       ]);
+      // Do not certify a partial lookup if either response exceeded its budget.
+      for (const result of [page, widget]) {
+        if (
+          result.status === "rejected" &&
+          result.reason instanceof BodyTooLarge
+        )
+          return { issue: issueFor(result.reason) };
+      }
       const meta: Metadata = page.status === "fulfilled" ? page.value : {};
       if (widget.status === "fulfilled") {
         const info = widget.value;

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { decodeHTML } from "entities";
+import { readJson } from "../shared/body";
 import { Platform } from "./Art";
 import { dateLabel } from "./api";
 import type { Find, Presentation } from "../shared/archive";
@@ -44,10 +45,10 @@ async function getPreview(url: string, signal: AbortSignal): Promise<Preview> {
   });
   if (!response.ok) throw Error();
 
-  const result = await response.json<{
+  const result = await readJson<{
     items: StackItem[];
     backoff?: number;
-  }>();
+  }>(response);
   if (result.backoff) backoffUntil = Date.now() + result.backoff * 1000;
   const post = result.items[0];
   const license = /^CC BY-SA (2\.5|3\.0|4\.0)$/.exec(post.content_license)?.[1];
