@@ -2,6 +2,8 @@
 
 **Pre-AI** is a community archive of the internet before ChatGPT. Every post must predate [Sam Altman’s announcement](https://x.com/sama/status/1598038815599661056) on **November 30, 2022**.
 
+**[Visit the museum ↗](https://humansdidthis.pages.dev)** · [Hall of Fame](https://humansdidthis.pages.dev/hall-of-fame)
+
 ## How it works
 
 - **Explore** Twitter, Instagram, Reddit, YouTube, TikTok and Stack Exchange without an account.

@@ -970,6 +970,7 @@ function App() {
           </span>
           <div className="line">
             <button onClick={() => popup("about")}>About</button>
+            <a href="/privacy">Privacy</a>
           </div>
         </div>
       </footer>
